@@ -21,6 +21,7 @@ import { postStorePrices } from '../../utils/storePrices'
 import { autoLinkCarToVisit } from '../../utils/autoLinkCar'
 import { inferDefaultCarId } from '../../utils/defaultCar'
 import { buildReviewLines } from './buildReviewLines'
+import { syncAliasesWithServer } from './receiptAliases'
 import { commitReceiptLines, type CommitResult } from './commitReceipt'
 import { parseReceipt } from './parsers'
 import { extractReceiptVision } from './extractReceiptVision'
@@ -263,7 +264,11 @@ export function ReceiptScanPage() {
   useEffect(() => {
     grocy
       .getProducts()
-      .then((all) => setProducts(all.filter((p) => p.product_group_id === DESPENSA_GROUP_ID)))
+      .then((all) => {
+        setProducts(all.filter((p) => p.product_group_id === DESPENSA_GROUP_ID))
+        // Pairings are shared between devices; drop any that point at a deleted product.
+        void syncAliasesWithServer(new Set(all.map((p) => p.id)))
+      })
       .catch(() => setError('Não foi possível carregar produtos'))
   }, [])
 

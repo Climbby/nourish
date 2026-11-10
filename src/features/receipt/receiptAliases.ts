@@ -2,6 +2,9 @@ import { fuzzyNameEqual } from './editDistance'
 
 const STORAGE_KEY = 'nourish-receipt-aliases'
 
+/** The same pairings, kept on the homelab so every phone and browser shares them. */
+const SERVER_URL = '/nourish/receipt-aliases'
+
 const memoryFallback: Record<string, number> = {}
 
 function hasLocalStorage(): boolean {
@@ -33,14 +36,49 @@ function saveMap(map: Record<string, number>) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(map))
 }
 
-export function getAliasProductId(receiptName: string): number | null {
-  const key = receiptName.trim().toLowerCase()
+function aliasKey(receiptName: string): string {
+  return receiptName.trim().toLowerCase()
+}
+
+/** Only real browsers talk to the server; unit tests (node) and SSR stay local. */
+function canReachServer(): boolean {
+  return typeof window !== 'undefined' && typeof fetch === 'function'
+}
+
+function pushToServer(changes: Record<string, number | null>, fetchFn: typeof fetch = fetch): Promise<void> {
+  if (Object.keys(changes).length === 0) return Promise.resolve()
+  return fetchFn(SERVER_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ aliases: changes }),
+  }).then(
+    () => undefined,
+    () => undefined
+  )
+}
+
+function pushInBackground(changes: Record<string, number | null>) {
+  if (canReachServer()) void pushToServer(changes)
+}
+
+/**
+ * `valid` is the set of product ids that still exist in Grocy. A pairing that
+ * points at a deleted product is skipped instead of hiding a good one.
+ */
+export function getAliasProductId(
+  receiptName: string,
+  valid?: ReadonlySet<number>
+): number | null {
+  const key = aliasKey(receiptName)
   const map = loadMap()
+  const usable = (id: unknown): id is number =>
+    typeof id === 'number' && (!valid || valid.has(id))
+
   const exact = map[key]
-  if (typeof exact === 'number') return exact
+  if (usable(exact)) return exact
 
   for (const [alias, productId] of Object.entries(map)) {
-    if (typeof productId !== 'number') continue
+    if (!usable(productId)) continue
     if (fuzzyNameEqual(key, alias, 2)) return productId
   }
   return null
@@ -48,29 +86,81 @@ export function getAliasProductId(receiptName: string): number | null {
 
 export function setAlias(receiptName: string, productId: number) {
   const map = loadMap()
-  map[receiptName.trim().toLowerCase()] = productId
+  const key = aliasKey(receiptName)
+  map[key] = productId
   saveMap(map)
+  pushInBackground({ [key]: productId })
 }
 
 export function removeAlias(receiptName: string) {
   const map = loadMap()
-  delete map[receiptName.trim().toLowerCase()]
+  const key = aliasKey(receiptName)
+  delete map[key]
   saveMap(map)
+  pushInBackground({ [key]: null })
 }
 
 /** Repoint every alias that pointed at `fromId` onto `toId`. */
 export function repointAliases(fromId: number, toId: number) {
   const map = loadMap()
-  let changed = false
+  const changes: Record<string, number | null> = {}
   for (const [key, id] of Object.entries(map)) {
     if (id === fromId) {
       map[key] = toId
-      changed = true
+      changes[key] = toId
     }
   }
-  if (changed) saveMap(map)
+  if (Object.keys(changes).length > 0) {
+    saveMap(map)
+    pushInBackground(changes)
+  }
 }
 
 export function getAllAliases(): Record<string, number> {
   return loadMap()
+}
+
+function cleanMap(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {}
+  if (typeof raw !== 'object' || raw === null) return out
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === 'number' && Number.isInteger(v) && v > 0) out[k] = v
+  }
+  return out
+}
+
+/**
+ * Share the pairings between devices. The server's answer wins (every device
+ * writes to it), pairings only this browser knows are sent up, and any pairing
+ * that points at a product that no longer exists is dropped on both sides.
+ * `existingProductIds` must cover every Grocy product, not just the pantry group.
+ * Best effort: offline or a server error leaves the local pairings untouched.
+ */
+export async function syncAliasesWithServer(
+  existingProductIds: ReadonlySet<number>,
+  fetchFn: typeof fetch = fetch
+): Promise<void> {
+  try {
+    const res = await fetchFn(SERVER_URL, { cache: 'no-store' })
+    if (!res.ok) return
+    const body = (await res.json()) as { aliases?: unknown }
+    const server = cleanMap(body.aliases)
+    const local = cleanMap(loadMap())
+
+    const changes: Record<string, number | null> = {}
+    const merged: Record<string, number> = {}
+    for (const [key, id] of Object.entries(server)) {
+      if (existingProductIds.has(id)) merged[key] = id
+      else changes[key] = null // forget a pairing to a deleted product
+    }
+    for (const [key, id] of Object.entries(local)) {
+      if (key in merged || !existingProductIds.has(id)) continue
+      merged[key] = id
+      changes[key] = id // the server had nothing usable for it: share this browser's
+    }
+    saveMap(merged)
+    await pushToServer(changes, fetchFn)
+  } catch {
+    /* offline: keep what this browser has */
+  }
 }

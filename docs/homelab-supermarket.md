@@ -27,6 +27,8 @@ Leave home also `POST /event` with `leave_home` (for Perfil metrics).
 | POST | `/store-prices` | Append product price observations from receipts |
 | GET | `/store-prices` | Latest prices (+ store summary); query `q`, `store_id` |
 | GET | `/store-prices/history` | Price history for a product (`product_id` or `product_name`) |
+| GET | `/receipt-aliases` | Receipt-line name → pantry product id pairings shared by every device (first call builds them from the saved visit receipts; file `data/receipt-aliases.json`) |
+| POST | `/receipt-aliases` | Body `{ "aliases": { "<name>": <product id> \| null } }`: set pairings, `null` forgets one |
 | POST | `/sync-zone-coords` | Pull zone lat/lon from HA (needs `HA_URL` + `HA_TOKEN` on server) |
 | POST | `/event` | `supermarket_enter` (optional `zone`), `supermarket_leave`, or `leave_home` |
 | POST | `/at-supermarket` | JSON shopping list summary |

@@ -20,6 +20,7 @@ import {
 } from './store-prices.mjs'
 import { fetchZoneCoordsFromHa, getZoneCoord, loadZoneCoords, saveZoneCoords } from './zone-coords.mjs'
 import { fetchHaAtHome, HA_PERSON_ENTITY } from './ha-presence.mjs'
+import { applyAliasChanges, seedAliasesFromReceipts } from './receipt-aliases.mjs'
 import {
   blockSupermarket,
   filterBlockedVisits,
@@ -69,6 +70,15 @@ function upsertJsonListItem(name, key, item, matchFn) {
   else list.push(item)
   writeJsonFile(name, { [key]: list })
   return list
+}
+
+/** Receipt-name → product pairings; the first time, built from the saved receipts. */
+function loadReceiptAliases() {
+  const saved = readJsonFile('receipt-aliases.json', null)
+  if (saved && typeof saved.aliases === 'object' && saved.aliases !== null) return saved.aliases
+  const seeded = seedAliasesFromReceipts(loadJsonList('visit-receipts.json', 'receipts'))
+  writeJsonFile('receipt-aliases.json', { aliases: seeded })
+  return seeded
 }
 
 function removeJsonListItem(name, key, matchFn) {
@@ -477,6 +487,18 @@ const server = http.createServer(async (req, res) => {
         (r) => r.visit_entered_at === receipt.visit_entered_at
       )
       return send(200, { ok: true, receipts })
+    }
+
+    if (req.method === 'GET' && req.url === '/receipt-aliases') {
+      return send(200, { aliases: loadReceiptAliases() })
+    }
+
+    if (req.method === 'POST' && req.url === '/receipt-aliases') {
+      const body = await readBody(req)
+      const j = JSON.parse(body || '{}')
+      const aliases = applyAliasChanges(loadReceiptAliases(), j.aliases)
+      writeJsonFile('receipt-aliases.json', { aliases })
+      return send(200, { ok: true, aliases })
     }
 
     if (req.method === 'GET' && req.url === '/visit-overrides') {

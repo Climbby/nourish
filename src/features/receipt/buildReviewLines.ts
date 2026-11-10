@@ -17,9 +17,10 @@ export function buildReviewLines(
   ignoredNames: string[] = loadReceiptIgnoreList()
 ): ReviewLine[] {
   const known = listKnownGenericos(products)
+  const existing = new Set(products.map((p) => p.id))
 
   return receiptLines.map((receiptLine) => {
-    const aliasId = getAliasProductId(receiptLine.name)
+    const aliasId = getAliasProductId(receiptLine.name, existing)
     const match = findBestProductMatch(receiptLine.name, products, aliasId)
     const productId = match?.productId ?? null
     const matched = productId != null ? products.find((p) => p.id === productId) : undefined
