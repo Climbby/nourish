@@ -153,8 +153,15 @@ export async function downscaleImage(file: File, maxEdge = MAX_EDGE): Promise<st
   }
 }
 
-export async function extractReceiptVision(file: File): Promise<VisionReceipt> {
-  const imageDataUrl = await downscaleImage(file)
-  const raw = await requestVisionJson(SYSTEM_PROMPT, 'Lê este talão.', imageDataUrl)
+/** Read a photo that was already downscaled (see downscaleImage). */
+export async function extractReceiptVisionFromDataUrl(
+  imageDataUrl: string,
+  signal?: AbortSignal
+): Promise<VisionReceipt> {
+  const raw = await requestVisionJson(SYSTEM_PROMPT, 'Lê este talão.', imageDataUrl, undefined, undefined, signal)
   return normalizeVisionReceipt(raw)
+}
+
+export async function extractReceiptVision(file: File, signal?: AbortSignal): Promise<VisionReceipt> {
+  return extractReceiptVisionFromDataUrl(await downscaleImage(file), signal)
 }

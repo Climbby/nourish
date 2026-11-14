@@ -72,10 +72,15 @@ export async function requestVisionJson(
   userText: string,
   imageDataUrl: string,
   maxTokens = 1536,
-  timeoutMs = 90_000
+  timeoutMs = 90_000,
+  /** Lets the caller cancel (e.g. the user taps "Cancelar"); rejects with an AbortError. */
+  externalSignal?: AbortSignal
 ): Promise<unknown> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const onExternalAbort = () => controller.abort()
+  if (externalSignal?.aborted) controller.abort()
+  else externalSignal?.addEventListener('abort', onExternalAbort, { once: true })
 
   try {
     const res = await fetch(AI_URL, {
@@ -110,11 +115,14 @@ export async function requestVisionJson(
     return parseJsonContent(content)
   } catch (e) {
     if (e instanceof Error && e.name === 'AbortError') {
+      // The caller cancelled on purpose: pass the AbortError through untouched.
+      if (externalSignal?.aborted) throw e
       throw new Error('A IA demorou demasiado. Tenta de novo ou desactiva a leitura inteligente.')
     }
     throw e
   } finally {
     clearTimeout(timer)
+    externalSignal?.removeEventListener('abort', onExternalAbort)
   }
 }
 

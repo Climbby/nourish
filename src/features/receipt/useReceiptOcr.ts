@@ -47,5 +47,5 @@ export function useReceiptOcr() {
     [terminate]
   )
 
-  return { recognize, progress, running, error }
+  return { recognize, progress, running, error, cancel: terminate }
 }

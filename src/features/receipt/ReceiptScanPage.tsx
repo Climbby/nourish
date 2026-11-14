@@ -3,7 +3,6 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { grocy } from '../../api/grocy'
 import { grocyConfig } from '../../config/grocy'
 import { IosToggle } from '../../components/IosToggle'
-import { Spinner } from '../../components/Spinner'
 import { VisitReceiptSheet } from '../../components/VisitReceiptSheet'
 import type { Product } from '../../types/grocy'
 import { cookingName, getBuyAmountFromDesc } from '../../utils/despensaAnalytics'
@@ -24,7 +23,17 @@ import { buildReviewLines } from './buildReviewLines'
 import { syncAliasesWithServer } from './receiptAliases'
 import { commitReceiptLines, type CommitResult } from './commitReceipt'
 import { parseReceipt } from './parsers'
-import { extractReceiptVision } from './extractReceiptVision'
+import { downscaleImage, extractReceiptVisionFromDataUrl } from './extractReceiptVision'
+import { ReceiptImagePeek } from './ReceiptImagePeek'
+import { ReceiptWaiting } from './ReceiptWaiting'
+import {
+  dataUrlToBlob,
+  deleteReceiptImage,
+  loadReceiptImage,
+  pruneReceiptImages,
+  saveReceiptImage,
+} from './receiptImageStore'
+import { expectedReadMs, loadReadHistory, recordReadDuration, type WaitStage } from './receiptWait'
 import { matchVisitForReceipt } from './matchVisit'
 import { resolveReceiptStore } from './resolveReceiptStore'
 import { fetchSupermarketVisits, type SupermarketVisit } from '../../api/homelabMetrics'
@@ -201,7 +210,7 @@ export function ReceiptScanPage() {
   const autoCamera = searchParams.get('camera') === '1'
   const cameraRef = useRef<HTMLInputElement>(null)
   const galleryRef = useRef<HTMLInputElement>(null)
-  const { recognize, progress, running, error: ocrError } = useReceiptOcr()
+  const { recognize, progress, running, error: ocrError, cancel: cancelOcr } = useReceiptOcr()
   const { priceForCar } = useFuelPrices()
   const captureModeKey = useProfileScopedKey(CAPTURE_MODE_LEGACY)
 
@@ -237,6 +246,20 @@ export function ReceiptScanPage() {
   const [recentExpanded, setRecentExpanded] = useState(false)
   const draftsKey = useProfileScopedKey(RECEIPT_DRAFTS_LEGACY_KEY)
   const draftSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Waiting screen: which stage the read is in, and when it started (drives the progress estimate).
+  const [waitStage, setWaitStage] = useState<WaitStage>('prepare')
+  const [waitStartedAt, setWaitStartedAt] = useState(() => Date.now())
+  const [waitStageStartedAt, setWaitStageStartedAt] = useState(() => Date.now())
+  const [expectedMs, setExpectedMs] = useState(() => expectedReadMs(loadReadHistory()))
+  const abortRef = useRef<AbortController | null>(null)
+  const lastFileRef = useRef<File | null>(null)
+  const imageLoadSeq = useRef(0)
+
+  // Photos live on this device only; drop the old ones, and stop any read still running on the way out.
+  useEffect(() => {
+    void pruneReceiptImages()
+    return () => abortRef.current?.abort()
+  }, [])
 
   useEffect(() => {
     setCaptureMode(loadCaptureMode(captureModeKey))
@@ -376,17 +399,37 @@ export function ReceiptScanPage() {
       setError('No modo só produtos, escolhe o supermercado antes de fotografar.')
       return
     }
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    const cancelled = () => controller.signal.aborted
+    lastFileRef.current = file
+    imageLoadSeq.current++ // a photo still loading for a resumed draft must not replace this one
+
     revokePreview()
     const url = URL.createObjectURL(file)
     setPreview(url)
     setError(null)
+    const startedAt = Date.now()
+    setWaitStartedAt(startedAt)
+    setWaitStage('prepare')
+    setWaitStageStartedAt(startedAt)
+    setExpectedMs(expectedReadMs(loadReadHistory()))
     setStep('ocr')
 
     try {
+      const imageDataUrl = await downscaleImage(file)
+      if (cancelled()) return
+      const readStartedAt = Date.now()
+      setWaitStage('read')
+      setWaitStageStartedAt(readStartedAt)
+
       let parsed: ReceiptLine[]
-      let visionResult: Awaited<ReturnType<typeof extractReceiptVision>> | null = null
+      let visionResult: Awaited<ReturnType<typeof extractReceiptVisionFromDataUrl>> | null = null
       if (useVision) {
-        visionResult = await extractReceiptVision(file)
+        visionResult = await extractReceiptVisionFromDataUrl(imageDataUrl, controller.signal)
+        if (cancelled()) return
+        recordReadDuration(Date.now() - readStartedAt)
         parsed = visionResult.lines
         setOcrText(JSON.stringify(visionResult, null, 2))
         if (captureMode === 'full') {
@@ -403,6 +446,7 @@ export function ReceiptScanPage() {
       } else {
         setDetectedStore(null)
         const text = await recognize(url)
+        if (cancelled()) return
         setOcrText(text)
         parsed = parseReceipt(text, store)
       }
@@ -415,15 +459,21 @@ export function ReceiptScanPage() {
         setStep('capture')
         return
       }
+      setWaitStage('match')
+      setWaitStageStartedAt(Date.now())
       let prodList = products
       if (prodList.length === 0) {
         prodList = (await grocy.getProducts()).filter((p) => p.product_group_id === DESPENSA_GROUP_ID)
+        if (cancelled()) return
         setProducts(prodList)
       }
       const lines = buildReviewLines(parsed, prodList)
       setReviewLines(lines)
       const id = newReceiptDraftId()
       setDraftId(id)
+      // Keep the photo on this device (not the server) so a resumed draft can still show it.
+      const photo = dataUrlToBlob(imageDataUrl)
+      if (photo) void saveReceiptImage(id, photo)
       upsertReceiptDraft(
         {
           id,
@@ -456,9 +506,30 @@ export function ReceiptScanPage() {
         void matchVisitInBackground(visionResult.purchasedAt, visionResult.store)
       }
     } catch (e) {
+      // Cancelled on purpose (Cancelar, retry, or leaving the page): nothing to report.
+      if (cancelled() || (e instanceof Error && e.name === 'AbortError')) return
       setError(e instanceof Error ? e.message : 'Falha ao ler o talão')
       setStep('capture')
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null
     }
+  }
+
+  function handleCancelRead() {
+    abortRef.current?.abort()
+    abortRef.current = null
+    void cancelOcr()
+    revokePreview()
+    setPreview(null)
+    setError(null)
+    setStep('capture')
+  }
+
+  function handleRetryRead() {
+    const file = lastFileRef.current
+    if (!file) return handleCancelRead()
+    void cancelOcr()
+    void handleImage(file)
   }
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -530,10 +601,21 @@ export function ReceiptScanPage() {
     setPreview(null)
     setError(null)
     setStep('review')
+    // The photo was saved on this device when the draft was made; bring it back if it is still there.
+    const seq = ++imageLoadSeq.current
+    void loadReceiptImage(draft.id).then((blob) => {
+      if (blob && seq === imageLoadSeq.current) setPreview(URL.createObjectURL(blob))
+    })
+  }
+
+  /** Remove a draft and the photo kept for it on this device. */
+  function dropDraft(id: string) {
+    removeReceiptDraft(id, getActiveProfileId())
+    void deleteReceiptImage(id)
   }
 
   function deleteDraft(id: string) {
-    removeReceiptDraft(id, getActiveProfileId())
+    dropDraft(id)
     if (draftId === id) setDraftId(null)
     setDrafts(loadReceiptDrafts(getActiveProfileId()))
   }
@@ -617,7 +699,7 @@ export function ReceiptScanPage() {
           )
           setCommitResult(result)
           if (draftId) {
-            removeReceiptDraft(draftId, getActiveProfileId())
+            dropDraft(draftId)
             setDraftId(null)
             setDrafts(loadReceiptDrafts(getActiveProfileId()))
           }
@@ -674,7 +756,7 @@ export function ReceiptScanPage() {
       }
       setCommitResult(result)
       if (draftId) {
-        removeReceiptDraft(draftId, getActiveProfileId())
+        dropDraft(draftId)
         setDraftId(null)
         setDrafts(loadReceiptDrafts(getActiveProfileId()))
       }
@@ -687,6 +769,7 @@ export function ReceiptScanPage() {
   }
 
   function resetFlow() {
+    imageLoadSeq.current++
     revokePreview()
     setPreview(null)
     setOcrText('')
@@ -995,18 +1078,20 @@ export function ReceiptScanPage() {
         )}
 
         {step === 'ocr' && (
-          <div className="flex flex-col items-center gap-4 pt-8">
-            <Spinner />
-            <p className="text-sm text-nourish-text-dim text-center">
-              {useVision
-                ? 'A analisar o talão com IA… pode demorar até um minuto.'
-                : `A ler talão… ${progress}%`}
-            </p>
-            {(ocrError || error) && (
-              <p className="text-red-400 text-sm text-center">{ocrError ?? error}</p>
-            )}
-          </div>
+          <ReceiptWaiting
+            imageUrl={preview}
+            stage={waitStage}
+            stageStartedAt={waitStageStartedAt}
+            startedAt={waitStartedAt}
+            expectedMs={expectedMs}
+            percent={useVision ? null : progress}
+            onCancel={handleCancelRead}
+            onRetry={useVision ? handleRetryRead : undefined}
+            error={ocrError ?? error}
+          />
         )}
+
+        {step === 'review' && preview && <ReceiptImagePeek src={preview} />}
 
         {step === 'review' && (
           <>

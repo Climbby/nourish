@@ -59,6 +59,20 @@ body {
 .animate-soft-fade {
   animation: soft-fade 0.22s ease-out;
 }
+/* Receipt waiting screen: a soft band sweeps down the photo being read. */
+@keyframes receipt-scan {
+  0% { top: -2.5rem; }
+  100% { top: 100%; }
+}
+.receipt-scan-line {
+  animation: receipt-scan 2.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .receipt-scan-line {
+    animation: none;
+    display: none;
+  }
+}
 @keyframes history-pane-in {
   from { opacity: 0; transform: translateX(var(--history-dx, 10px)); }
   to { opacity: 1; transform: translateX(0); }
