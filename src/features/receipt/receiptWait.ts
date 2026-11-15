@@ -9,7 +9,7 @@
 export type WaitStage = 'prepare' | 'read' | 'match'
 
 export const WAIT_STAGES: { id: WaitStage; label: string }[] = [
-  { id: 'prepare', label: 'A preparar a foto' },
+  { id: 'prepare', label: 'A endireitar e recortar a foto' },
   { id: 'read', label: 'A ler as linhas do talão' },
   { id: 'match', label: 'A ligar aos produtos da Despensa' },
 ]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeVisionReceipt, parseNum } from './extractReceiptVision'
+import { normalizeRotation, normalizeVisionReceipt, parseNum } from './extractReceiptVision'
 
 describe('parseNum', () => {
   it('parses comma and dot decimals and strips currency', () => {
@@ -80,5 +80,27 @@ describe('normalizeVisionReceipt', () => {
     expect(r.lines[0].qty).toBeCloseTo(0.48)
     expect(r.lines[0].unitPrice).toBeCloseTo(2.25)
     expect(r.lines[0].lineTotal).toBeCloseTo(1.08)
+  })
+})
+
+describe('rotation and truncation flags', () => {
+  it('keeps only quarter turns the model reports', () => {
+    expect(normalizeRotation(0)).toBe(0)
+    expect(normalizeRotation(90)).toBe(90)
+    expect(normalizeRotation('180')).toBe(180)
+    expect(normalizeRotation(270)).toBe(270)
+    expect(normalizeRotation(-90)).toBe(270)
+    expect(normalizeRotation(360)).toBe(0)
+    expect(normalizeRotation(null)).toBe(0)
+    expect(normalizeRotation('sideways')).toBe(0)
+  })
+
+  it('carries rotation and truncated through, defaulting to upright and complete', () => {
+    const r = normalizeVisionReceipt({ rotation: 270, truncated: true, lines: [] })
+    expect(r.rotation).toBe(270)
+    expect(r.truncated).toBe(true)
+    const plain = normalizeVisionReceipt({ lines: [] })
+    expect(plain.rotation).toBe(0)
+    expect(plain.truncated).toBe(false)
   })
 })

@@ -23,10 +23,12 @@ import { buildReviewLines } from './buildReviewLines'
 import { syncAliasesWithServer } from './receiptAliases'
 import { commitReceiptLines, type CommitResult } from './commitReceipt'
 import { parseReceipt } from './parsers'
-import { downscaleImage, extractReceiptVisionFromDataUrl } from './extractReceiptVision'
+import { extractReceiptVisionFromDataUrl } from './extractReceiptVision'
+import { prepareReceiptImage, rotateDataUrl } from './receiptCapture'
 import { ReceiptImagePeek } from './ReceiptImagePeek'
 import { ReceiptWaiting } from './ReceiptWaiting'
 import {
+  blobToDataUrl,
   dataUrlToBlob,
   deleteReceiptImage,
   loadReceiptImage,
@@ -68,6 +70,13 @@ const RECENT_VISIBLE = 5
 type RecentTalão =
   | { kind: 'draft'; draft: ReceiptDraft; sortKey: string }
   | { kind: 'done'; receipt: VisitReceiptLink; sortKey: string }
+
+/** Object URL for a picked File, or for a prepared photo kept as a data URL. */
+function blobUrlFor(source: File | string): string {
+  if (typeof source !== 'string') return URL.createObjectURL(source)
+  const blob = dataUrlToBlob(source)
+  return blob ? URL.createObjectURL(blob) : source
+}
 
 const inputClass =
   'w-full px-3 py-2 bg-nourish-surface-high border border-nourish-border rounded-lg text-nourish-text text-sm focus:outline-none focus:ring-2 focus:ring-nourish-primary'
@@ -252,7 +261,11 @@ export function ReceiptScanPage() {
   const [waitStageStartedAt, setWaitStageStartedAt] = useState(() => Date.now())
   const [expectedMs, setExpectedMs] = useState(() => expectedReadMs(loadReadHistory()))
   const abortRef = useRef<AbortController | null>(null)
-  const lastFileRef = useRef<File | null>(null)
+  const lastFileRef = useRef<File | string | null>(null)
+  // The upright, cropped photo currently shown (a data URL), kept so a manual turn doesn't need a re-read from storage.
+  const currentImageRef = useRef<string | null>(null)
+  const [readWarning, setReadWarning] = useState<string | null>(null)
+  const [receiptTotal, setReceiptTotal] = useState<number | null>(null)
   const imageLoadSeq = useRef(0)
 
   // Photos live on this device only; drop the old ones, and stop any read still running on the way out.
@@ -394,7 +407,8 @@ export function ReceiptScanPage() {
     if (mode === 'products' && store === 'mixed') setStore('continente')
   }
 
-  async function handleImage(file: File) {
+  /** A photo to read: a File from the camera/gallery, or an already prepared data URL (manual turn). */
+  async function handleImage(source: File | string) {
     if (captureMode === 'products' && store === 'mixed') {
       setError('No modo só produtos, escolhe o supermercado antes de fotografar.')
       return
@@ -403,13 +417,16 @@ export function ReceiptScanPage() {
     const controller = new AbortController()
     abortRef.current = controller
     const cancelled = () => controller.signal.aborted
-    lastFileRef.current = file
+    lastFileRef.current = source
     imageLoadSeq.current++ // a photo still loading for a resumed draft must not replace this one
 
     revokePreview()
-    const url = URL.createObjectURL(file)
+    const url = blobUrlFor(source)
+    let url2: string | null = null
     setPreview(url)
     setError(null)
+    setReadWarning(null)
+    setReceiptTotal(null)
     const startedAt = Date.now()
     setWaitStartedAt(startedAt)
     setWaitStage('prepare')
@@ -418,8 +435,22 @@ export function ReceiptScanPage() {
     setStep('ocr')
 
     try {
-      const imageDataUrl = await downscaleImage(file)
-      if (cancelled()) return
+      // Find the receipt in the photo, straighten it and crop to it (a manual turn is already prepared).
+      let imageDataUrl: string
+      let cropped = true
+      if (typeof source === 'string') {
+        imageDataUrl = source
+      } else {
+        const prepared = await prepareReceiptImage(source)
+        if (cancelled()) return
+        imageDataUrl = prepared.dataUrl
+        cropped = prepared.info.cropped
+        const blob = dataUrlToBlob(imageDataUrl)
+        if (blob) {
+          url2 = URL.createObjectURL(blob)
+          setPreview(url2)
+        }
+      }
       const readStartedAt = Date.now()
       setWaitStage('read')
       setWaitStageStartedAt(readStartedAt)
@@ -432,6 +463,18 @@ export function ReceiptScanPage() {
         recordReadDuration(Date.now() - readStartedAt)
         parsed = visionResult.lines
         setOcrText(JSON.stringify(visionResult, null, 2))
+        setReceiptTotal(visionResult.total)
+        if (visionResult.truncated) {
+          setReadWarning('O talão é muito comprido e a leitura ficou incompleta: confirma se faltam produtos.')
+        }
+        // The model read it fine either way; when it says the photo isn't upright, turn the copy we
+        // keep and show. After a successful crop the text is horizontal, so the only case left is upside down.
+        if (visionResult.rotation !== 0) {
+          imageDataUrl = await rotateDataUrl(imageDataUrl, cropped ? 180 : visionResult.rotation)
+          if (cancelled()) return
+          const turned = dataUrlToBlob(imageDataUrl)
+          if (turned) setPreview(URL.createObjectURL(turned))
+        }
         if (captureMode === 'full') {
           if (visionResult.store === 'auchan' || visionResult.store === 'continente') {
             setStore(visionResult.store)
@@ -445,7 +488,7 @@ export function ReceiptScanPage() {
         }
       } else {
         setDetectedStore(null)
-        const text = await recognize(url)
+        const text = await recognize(url2 ?? url)
         if (cancelled()) return
         setOcrText(text)
         parsed = parseReceipt(text, store)
@@ -469,6 +512,7 @@ export function ReceiptScanPage() {
       }
       const lines = buildReviewLines(parsed, prodList)
       setReviewLines(lines)
+      currentImageRef.current = imageDataUrl
       const id = newReceiptDraftId()
       setDraftId(id)
       // Keep the photo on this device (not the server) so a resumed draft can still show it.
@@ -526,10 +570,32 @@ export function ReceiptScanPage() {
   }
 
   function handleRetryRead() {
-    const file = lastFileRef.current
-    if (!file) return handleCancelRead()
+    const source = lastFileRef.current
+    if (!source) return handleCancelRead()
     void cancelOcr()
-    void handleImage(file)
+    void handleImage(source)
+  }
+
+  /** Manual turn: rotate the photo a quarter turn clockwise and read it again (replaces this draft's lines). */
+  async function handleRotateReread() {
+    try {
+      let data = currentImageRef.current
+      if (!data && draftId) {
+        const blob = await loadReceiptImage(draftId)
+        if (blob) data = await blobToDataUrl(blob)
+      }
+      if (!data) {
+        setError('A foto deste talão já não está guardada neste telemóvel.')
+        return
+      }
+      const turned = await rotateDataUrl(data, 90)
+      if (draftId) dropDraft(draftId)
+      setDraftId(null)
+      setReviewLines([])
+      await handleImage(turned)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Não consegui rodar a foto')
+    }
   }
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -600,6 +666,9 @@ export function ReceiptScanPage() {
     setOcrText('')
     setPreview(null)
     setError(null)
+    setReadWarning(null)
+    setReceiptTotal(null)
+    currentImageRef.current = null
     setStep('review')
     // The photo was saved on this device when the draft was made; bring it back if it is still there.
     const seq = ++imageLoadSeq.current
@@ -770,6 +839,9 @@ export function ReceiptScanPage() {
 
   function resetFlow() {
     imageLoadSeq.current++
+    currentImageRef.current = null
+    setReadWarning(null)
+    setReceiptTotal(null)
     revokePreview()
     setPreview(null)
     setOcrText('')
@@ -786,6 +858,12 @@ export function ReceiptScanPage() {
     refreshRecent()
   }
 
+  // The receipt's own total against the lines we read: a gap usually means a missing line or a misread price.
+  const linesSum = reviewLines.reduce((sum, l) => sum + (l.receiptLine.lineTotal > 0 ? l.receiptLine.lineTotal : 0), 0)
+  const totalMismatch =
+    receiptTotal != null && receiptTotal > 0 && reviewLines.length > 0 && Math.abs(linesSum - receiptTotal) > 0.05
+      ? { sum: linesSum, total: receiptTotal }
+      : null
   const includedCount = reviewLines.filter((l) => l.included).length
   const createCount = reviewLines.filter((l) => l.included && l.productId == null).length
   const reviewStoreLabel =
@@ -1091,7 +1169,9 @@ export function ReceiptScanPage() {
           />
         )}
 
-        {step === 'review' && preview && <ReceiptImagePeek src={preview} />}
+        {step === 'review' && preview && (
+          <ReceiptImagePeek src={preview} onRotate={() => void handleRotateReread()} />
+        )}
 
         {step === 'review' && (
           <>
@@ -1106,6 +1186,19 @@ export function ReceiptScanPage() {
                 </p>
               )}
             </div>
+
+            {readWarning && (
+              <p className="text-xs leading-snug rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-200">
+                {readWarning}
+              </p>
+            )}
+            {totalMismatch && (
+              <p className="text-xs leading-snug rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-200">
+                A soma das linhas (€{totalMismatch.sum.toFixed(2)}) não bate com o total do talão (€
+                {totalMismatch.total.toFixed(2)}): pode faltar uma linha ou haver um preço mal lido.
+                Confere com a foto.
+              </p>
+            )}
 
             {(captureMode === 'products' || !detectedStore) && (
               <div>

@@ -68,6 +68,8 @@ function clampPos(p: { x: number; y: number }, size: { w: number; h: number }, v
 interface Props {
   /** Object URL of the receipt photo. */
   src: string
+  /** Turn the photo a quarter turn clockwise and read it again. Asked to confirm with a second tap. */
+  onRotate?: () => void
 }
 
 /**
@@ -75,7 +77,7 @@ interface Props {
  * parsed lines while scrolling them. Drag by the title bar, pinch / wheel /
  * double-tap to zoom, one finger to pan, shrink to a small bubble when in the way.
  */
-export function ReceiptImagePeek({ src }: Props) {
+export function ReceiptImagePeek({ src, onRotate }: Props) {
   const [mode, setModeState] = useState<Mode>(loadMode)
   const [lastOpenMode, setLastOpenMode] = useState<Exclude<Mode, 'mini'>>(() => {
     const m = loadMode()
@@ -85,6 +87,14 @@ export function ReceiptImagePeek({ src }: Props) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
   const [view, setView] = useState<View>(IDENTITY)
   const viewRef = useRef<View>(IDENTITY)
+
+  // Turning re-reads the receipt and replaces the lines, so it takes a second tap within 3 s.
+  const [armed, setArmed] = useState(false)
+  useEffect(() => {
+    if (!armed) return
+    const t = setTimeout(() => setArmed(false), 3000)
+    return () => clearTimeout(t)
+  }, [armed])
 
   const viewportRef = useRef<HTMLDivElement>(null)
   const imgRef = useRef<HTMLImageElement>(null)
@@ -282,7 +292,7 @@ export function ReceiptImagePeek({ src }: Props) {
         className="flex h-10 shrink-0 cursor-grab touch-none select-none items-center gap-0.5 border-b border-nourish-border bg-nourish-surface-high pl-3 pr-1 active:cursor-grabbing"
       >
         <span className="min-w-0 flex-1 truncate text-xs font-semibold text-nourish-text-dim">
-          Talão{view.scale > 1.02 ? ` · ${view.scale.toFixed(1)}×` : ''}
+          {armed ? 'Ler de novo?' : `Talão${view.scale > 1.02 ? ` · ${view.scale.toFixed(1)}×` : ''}`}
         </span>
         {/* Zoom buttons only fit the large window; the small one is pinch / wheel / double-tap. */}
         {mode === 'large' && (
@@ -310,6 +320,22 @@ export function ReceiptImagePeek({ src }: Props) {
           </svg>
         </button>
           </>
+        )}
+        {onRotate && (
+          <button
+            type="button"
+            className={`${btn} ${armed ? 'bg-nourish-primary/20 !text-nourish-primary' : ''}`}
+            aria-label={armed ? 'Confirmar: rodar a foto 90° e ler outra vez' : 'Rodar a foto 90° e ler outra vez'}
+            onClick={() => {
+              if (!armed) return setArmed(true)
+              setArmed(false)
+              onRotate()
+            }}
+          >
+            <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M16 10a6 6 0 1 1-2-4.5M16 3v4h-4" />
+            </svg>
+          </button>
         )}
         <button
           type="button"

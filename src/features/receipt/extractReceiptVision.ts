@@ -9,6 +9,10 @@ export interface VisionReceipt {
   purchasedDate: string | null
   total: number | null
   lines: ReceiptLine[]
+  /** Clockwise degrees the model says the photo must be turned to read upright (0, 90, 180, 270). */
+  rotation: 0 | 90 | 180 | 270
+  /** The answer was cut off: the lines up to that point were kept, the rest are missing. */
+  truncated: boolean
 }
 
 const SYSTEM_PROMPT = `És um leitor de talões de supermercado português (Continente, Auchan, etc.). Recebes a foto de um talão (texto fino, desbotado ou inclinado). Extrai APENAS as linhas de produtos comprados.
@@ -19,12 +23,16 @@ Regras de leitura (muito importantes):
 - Em Continente/Auchan, pesos e volumes acabam muitas vezes em G, KG, L, ML (ex.: "185G", "1L", "4X125G"). Se o último dígito parecer um "6" mas o contexto for peso/volume, prefere "G"/"KG"/"L"/"ML" — NÃO inventes dígitos extra (ex.: "185G" ≠ "1856").
 - Linhas a peso no Continente aparecem como "0.480 * 2.25" (ou com vírgula): o primeiro número é o peso em kg (qty), o segundo é o preço por kg (unitPrice), e o total da linha é peso × €/kg (lineTotal). NÃO uses o peso como se fosse uma quantidade de unidades sem preço/kg.
 - Para produtos embalados (qty inteira 1, 2, …), unitPrice é o preço de uma unidade e lineTotal = qty × unitPrice.
-- Nome: como impresso, sem códigos internos de loja.
+- Nome: como impresso, sem códigos internos de loja. Copia as letras que vês; se uma palavra estiver ilegível, escreve só o que consegues ler em vez de inventar.
+- NÃO saltes produtos: inclui TODAS as linhas de produtos, do primeiro ao último, mesmo que o talão seja comprido.
+- Se o talão estiver inclinado, o preço de um produto está na MESMA linha impressa que o nome, seguindo a inclinação do texto (não na linha que fica mais perto na vertical).
+
+Orientação: a foto pode estar rodada. Lê o talão na mesma e indica em "rotation" quantos graus, no sentido horário, a imagem tem de ser rodada para o texto ficar direito e legível da esquerda para a direita: 0, 90, 180 ou 270 (0 se já estiver direita).
 
 Devolve também a loja, a data E HORA da compra (campo "Data Emissão", formato "YYYY-MM-DD HH:MM") e o total do talão.
 
-Devolve APENAS JSON válido, sem texto à volta:
-{ "store": "auchan|continente|other|null", "purchasedAt": "YYYY-MM-DD HH:MM|null", "total": number|null, "lines": [ { "name": string, "qty": number, "unitPrice": number, "lineTotal": number } ] }`
+Devolve APENAS JSON válido, compacto (sem indentação, um produto por linha), sem texto à volta, com "lines" no fim:
+{ "rotation": 0|90|180|270, "store": "auchan|continente|other|null", "purchasedAt": "YYYY-MM-DD HH:MM|null", "total": number|null, "lines": [ { "name": string, "qty": number, "unitPrice": number, "lineTotal": number } ] }`
 
 
 const MAX_EDGE = 2000
@@ -112,7 +120,17 @@ export function normalizeVisionReceipt(raw: unknown): VisionReceipt {
     purchasedDate: purchasedAt?.slice(0, 10) ?? normalizeDate(obj.purchasedAt ?? obj.purchasedDate),
     total: parseNum(obj.total),
     lines,
+    rotation: normalizeRotation(obj.rotation),
+    truncated: obj.truncated === true,
   }
+}
+
+/** Anything that is not a quarter turn counts as "no rotation reported". */
+export function normalizeRotation(v: unknown): VisionReceipt['rotation'] {
+  const n = parseNum(v)
+  if (n === null) return 0
+  const d = ((Math.round(n / 90) * 90) % 360 + 360) % 360
+  return d === 90 || d === 180 || d === 270 ? d : 0
 }
 
 function fileToDataUrl(file: File): Promise<string> {

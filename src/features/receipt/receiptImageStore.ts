@@ -81,6 +81,15 @@ export function dataUrlToBlob(dataUrl: string): Blob | null {
   }
 }
 
+export function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(new Error('Falha ao ler a imagem'))
+    reader.readAsDataURL(blob)
+  })
+}
+
 export function saveReceiptImage(id: string, blob: Blob): Promise<boolean> {
   return run<boolean>(
     'readwrite',

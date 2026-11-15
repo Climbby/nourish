@@ -64,6 +64,74 @@ function parseJsonContent(content: string): unknown {
 }
 
 /**
+ * Pull whole `{...}` objects out of a JSON array's text, ignoring the unfinished one at the end.
+ * Respects strings, so braces inside names don't confuse it.
+ */
+function completeObjects(text: string): unknown[] {
+  const out: unknown[] = []
+  let depth = 0
+  let inString = false
+  let escaped = false
+  let start = -1
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') inString = true
+    else if (ch === '{') {
+      if (depth === 0) start = i
+      depth++
+    } else if (ch === '}' && depth > 0) {
+      depth--
+      if (depth === 0 && start >= 0) {
+        try {
+          out.push(JSON.parse(text.slice(start, i + 1)))
+        } catch {
+          /* skip a malformed object */
+        }
+        start = -1
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * Parse the model's JSON. When the answer was cut off (finish_reason "length") a plain
+ * JSON.parse fails and the whole read used to be lost; instead keep every complete line.
+ */
+export function parseModelJson(content: string, truncated = false): unknown {
+  try {
+    return parseJsonContent(content)
+  } catch (e) {
+    if (!truncated) throw e
+    const at = content.indexOf('"lines"')
+    const open = at >= 0 ? content.indexOf('[', at) : -1
+    if (open < 0) throw e
+    const lines = completeObjects(content.slice(open + 1))
+    if (lines.length === 0) throw e
+    const head = content.slice(0, at)
+    const str = (key: string) => new RegExp(`"${key}"\\s*:\\s*"([^"]*)"`).exec(head)?.[1] ?? null
+    const num = (key: string) => {
+      const m = new RegExp(`"${key}"\\s*:\\s*(-?[0-9.]+)`).exec(head)
+      return m ? Number(m[1]) : null
+    }
+    return {
+      store: str('store'),
+      purchasedAt: str('purchasedAt'),
+      rotation: num('rotation'),
+      total: null,
+      lines,
+      truncated: true,
+    }
+  }
+}
+
+/**
  * Low-level vision call: sends a system prompt + text + image and parses the
  * model's JSON reply. Shared by receipt extraction and other vision features.
  */
@@ -71,7 +139,8 @@ export async function requestVisionJson(
   systemPrompt: string,
   userText: string,
   imageDataUrl: string,
-  maxTokens = 1536,
+  // A 40-line receipt is ~2,200 tokens; 1,536 cut it off mid-JSON and the whole read failed.
+  maxTokens = 8192,
   timeoutMs = 90_000,
   /** Lets the caller cancel (e.g. the user taps "Cancelar"); rejects with an AbortError. */
   externalSignal?: AbortSignal
@@ -110,9 +179,10 @@ export async function requestVisionJson(
     }
 
     const data = await res.json()
-    const content = data.choices?.[0]?.message?.content
+    const choice = data.choices?.[0]
+    const content = choice?.message?.content
     if (!content) throw new Error('Resposta vazia da IA')
-    return parseJsonContent(content)
+    return parseModelJson(content, choice?.finish_reason === 'length')
   } catch (e) {
     if (e instanceof Error && e.name === 'AbortError') {
       // The caller cancelled on purpose: pass the AbortError through untouched.
