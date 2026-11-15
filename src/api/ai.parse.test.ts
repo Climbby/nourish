@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { parseModelJson } from './ai'
+import { parseListMapping, parseModelJson } from './ai'
+
+describe('parseListMapping', () => {
+  it('keeps valid 1-based item numbers and nulls everything else', () => {
+    const out = parseListMapping('```json\n{"0":2,"1":null,"2":9,"3":"x"}\n```', ['0', '1', '2', '3', '4'], 3)
+    expect(out).toEqual({ '0': 2, '1': null, '2': null, '3': null, '4': null })
+  })
+  it('gives nothing on an unreadable answer', () => {
+    expect(parseListMapping('não sei', ['0'], 3)).toEqual({})
+  })
+})
 
 const full = `{"rotation":0,"store":"continente","purchasedAt":"2026-11-13 18:40","total":9.5,"lines":[{"name":"LEITE 1L","qty":1,"unitPrice":0.69,"lineTotal":0.69},{"name":"PAO","qty":1,"unitPrice":1.2,"lineTotal":1.2}]}`
 

@@ -4,7 +4,14 @@ import { editDistance, fuzzyNameEqual } from './editDistance'
 import { getAliasProductId } from './receiptAliases'
 import { normalizeReceiptName } from './parsers/utils'
 
-const MATCH_THRESHOLD = 0.45
+export const MATCH_THRESHOLD = 0.45
+
+/**
+ * Between MATCH_THRESHOLD and this, a match is a guess. Alone it is shown as a suggestion to
+ * confirm instead of being picked silently; the Markety list (see marketyTrip.ts) or a saved
+ * pairing is what makes such a guess safe to pick.
+ */
+export const SURE_THRESHOLD = 0.7
 
 /**
  * A coverage match ("the product's words are all on the receipt line") is a
@@ -126,7 +133,7 @@ function productNames(p: Product): string[] {
   return names
 }
 
-function productScore(receiptName: string, p: Product): number {
+export function productScore(receiptName: string, p: Product): number {
   let best = 0
   for (const name of productNames(p)) {
     const fit = Math.max(similarity(receiptName, name), Math.min(COVERAGE_CAP, coverage(receiptName, name)))

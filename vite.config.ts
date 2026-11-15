@@ -112,6 +112,11 @@ export default defineConfig(({ mode }) => {
             'GROCY-API-KEY': env.GROCY_API_KEY,
           },
         },
+        '/markety/history': {
+          target: 'http://192.168.1.27:8788',
+          changeOrigin: true,
+          rewrite: () => '/history',
+        },
         '/nourish': {
           target: 'http://192.168.1.27:8787',
           changeOrigin: true,

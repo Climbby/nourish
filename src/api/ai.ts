@@ -500,3 +500,90 @@ Sem explicações. Preferir nomes já usados quando forem uma boa correspondênc
     return {}
   }
 }
+
+/**
+ * Read the model's answer to "which list item is each receipt line": `{ "<line id>": <item number>|null }`.
+ * Anything that is not a valid 1-based item number becomes null, so a confused answer ties nothing.
+ */
+export function parseListMapping(content: string, lineIds: string[], itemCount: number): Record<string, number | null> {
+  let raw: unknown
+  try {
+    raw = parseJsonContent(content)
+  } catch {
+    return {}
+  }
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const out: Record<string, number | null> = {}
+  for (const id of lineIds) {
+    const v = obj[id]
+    out[id] = typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= itemCount ? v : null
+  }
+  return out
+}
+
+/**
+ * Tie unclear receipt lines to the shopping-list items bought on the same trip (from Markety).
+ * Text only, after the photo was read, so it can never disturb the reading itself.
+ * Returns lineId → 1-based item number (null = not on the list). On any failure returns {}.
+ */
+export async function mapReceiptLinesToList(
+  lines: { id: string; name: string; qty: number; lineTotal: number }[],
+  items: string[],
+  signal?: AbortSignal
+): Promise<Record<string, number | null>> {
+  if (lines.length === 0 || items.length === 0) return {}
+
+  const itemsText = items.map((n, i) => `${i + 1}. ${n}`).join('\n')
+  const linesText = lines
+    .map((l) => `- id=${l.id}: ${l.name} (qtd ${l.qty}, €${l.lineTotal.toFixed(2)})`)
+    .join('\n')
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15_000)
+  const onAbort = () => controller.abort()
+  signal?.addEventListener('abort', onAbort)
+  try {
+    const res = await fetch(AI_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: TEXT_MODEL,
+        messages: [
+          {
+            role: 'system',
+            content: `És um assistente de compras em Português (Portugal). Recebes (A) a lista do que o utilizador marcou como comprado numa ida ao supermercado, com nomes genéricos (ex.: "Bolachas", "Detergente roupa"), e (B) as linhas do talão dessa mesma ida, com nomes abreviados e muitas vezes pouco claros (ex.: "PAST ELITE CHOC 200G").
+
+Para cada linha do talão diz a que item da lista (A) corresponde, usando o número do item, ou null se for algo que não está na lista. Usa o que o produto é, a quantidade e o preço para decidir (um pacote de bolachas custa cêntimos, um detergente de roupa vários euros). Se não tiveres a certeza, responde null: é melhor não associar do que associar mal. Vários itens da lista podem corresponder a linhas diferentes; um item pode ter mais do que uma linha.
+
+Devolve APENAS JSON válido: um objecto { "<id da linha>": <número do item>|null, ... } com uma entrada por linha. Sem explicações.`,
+          },
+          {
+            role: 'user',
+            content: `(A) Lista da ida:\n${itemsText}\n\n(B) Linhas do talão:\n${linesText}`,
+          },
+        ],
+        max_tokens: 1536,
+        temperature: 0,
+        // The default text model "thinks" first and used the whole token budget on that, leaving no
+        // answer (finish_reason "length"). The mapping is simple enough to answer straight away:
+        // same answers, 0.7 s instead of 7-11 s.
+        reasoning: { enabled: false },
+      }),
+    })
+    if (!res.ok) return {}
+    const data = await res.json()
+    const content = data.choices?.[0]?.message?.content
+    if (!content) return {}
+    return parseListMapping(
+      content,
+      lines.map((l) => l.id),
+      items.length
+    )
+  } catch {
+    return {}
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
+  }
+}

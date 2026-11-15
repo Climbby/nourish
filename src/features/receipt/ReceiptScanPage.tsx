@@ -20,6 +20,8 @@ import { postStorePrices } from '../../utils/storePrices'
 import { autoLinkCarToVisit } from '../../utils/autoLinkCar'
 import { inferDefaultCarId } from '../../utils/defaultCar'
 import { buildReviewLines } from './buildReviewLines'
+import { buildTripContext } from './buildTripContext'
+import { fetchMarketyBought } from './marketyTrip'
 import { syncAliasesWithServer } from './receiptAliases'
 import { commitReceiptLines, type CommitResult } from './commitReceipt'
 import { parseReceipt } from './parsers'
@@ -454,6 +456,8 @@ export function ReceiptScanPage() {
       const readStartedAt = Date.now()
       setWaitStage('read')
       setWaitStageStartedAt(readStartedAt)
+      // What was ticked as bought in Markety: fetched while the photo is being read.
+      const boughtHistory = fetchMarketyBought(controller.signal)
 
       let parsed: ReceiptLine[]
       let visionResult: Awaited<ReturnType<typeof extractReceiptVisionFromDataUrl>> | null = null
@@ -510,7 +514,15 @@ export function ReceiptScanPage() {
         if (cancelled()) return
         setProducts(prodList)
       }
-      const lines = buildReviewLines(parsed, prodList)
+      const trip = await buildTripContext(
+        parsed,
+        prodList,
+        await boughtHistory,
+        visionResult?.purchasedDate ?? null,
+        controller.signal
+      )
+      if (cancelled()) return
+      const lines = buildReviewLines(parsed, prodList, undefined, trip)
       setReviewLines(lines)
       currentImageRef.current = imageDataUrl
       const id = newReceiptDraftId()
@@ -1297,8 +1309,23 @@ export function ReceiptScanPage() {
                   line.nameOrigin === 'ocr' ||
                   line.nameOrigin === 'fuzzy' ||
                   line.nameOrigin === 'alias'
+                const listedIds = new Set(line.listProductIds ?? [])
+                const listedProducts = products
+                  .filter((p) => listedIds.has(p.id))
+                  .sort((a, b) => {
+                    const sa = matches.find((m) => m.productId === a.id)?.score ?? 0
+                    const sb = matches.find((m) => m.productId === b.id)?.score ?? 0
+                    return sb - sa
+                  })
+                  .slice(0, 12)
+                const suggested =
+                  line.productId == null && line.suggestedProductId != null
+                    ? products.find((p) => p.id === line.suggestedProductId)
+                    : undefined
                 const originLabel =
-                  line.nameOrigin === 'fuzzy'
+                  line.nameOrigin === 'fuzzy' && line.tripItem
+                    ? `Da lista: ${line.tripItem}`
+                    : line.nameOrigin === 'fuzzy'
                     ? 'Correspondência automática'
                     : line.nameOrigin === 'alias'
                       ? 'Associado guardado'
@@ -1336,6 +1363,11 @@ export function ReceiptScanPage() {
                               {originLabel}
                             </span>
                           )}
+                          {line.tripItem && line.nameOrigin !== 'fuzzy' && (
+                            <span className="shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-nourish-primary/15 text-nourish-primary border border-nourish-primary/30">
+                              Lista: {line.tripItem}
+                            </span>
+                          )}
                           {line.genericoChoice === 'keep' && autoSelected && (
                             <span className="shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-nourish-surface-high text-nourish-text-dim border border-nourish-border">
                               Mantido
@@ -1356,7 +1388,40 @@ export function ReceiptScanPage() {
                       </div>
                     </div>
 
-                    {needsResolve && (
+                    {suggested && (
+                      <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-2.5 space-y-2">
+                        <p className="text-[11px] text-amber-800 leading-snug">
+                          Não tenho a certeza deste nome. Será{' '}
+                          <strong>{cookingName(suggested.name, suggested.description)}</strong>?
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateLine(line.id, {
+                                productId: suggested.id,
+                                included: true,
+                                nameOrigin: 'manual',
+                                genericoChoice: 'keep',
+                                suggestedProductId: null,
+                              })
+                            }
+                            className="py-2 rounded-lg text-xs font-semibold bg-nourish-primary/15 text-nourish-primary border border-nourish-primary/40"
+                          >
+                            Sim, é este
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateLine(line.id, { suggestedProductId: null })}
+                            className="py-2 rounded-lg text-xs font-semibold border border-nourish-border text-nourish-text"
+                          >
+                            Não, é outro
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {needsResolve && !suggested && (
                       <div className="rounded-xl bg-nourish-surface-high/80 border border-nourish-border p-2.5 space-y-2">
                         <p className="text-[11px] text-nourish-text-dim leading-snug">
                           Nome veio do talão. Mantém o SKU ou define um nome genérico (família) para
@@ -1435,23 +1500,43 @@ export function ReceiptScanPage() {
                           included: true,
                           nameOrigin: 'manual',
                           genericoChoice: 'keep',
+                          suggestedProductId: null,
                         })
                       }}
                       className={inputClass}
                     >
                       <option value="">Criar entrada nova…</option>
-                      {matches.map((m) => {
-                        const p = products.find((x) => x.id === m.productId)!
-                        const label = cookingName(p.name, p.description)
-                        return (
-                          <option key={m.productId} value={m.productId}>
-                            {label}
-                            {label !== p.name ? ` · ${p.name}` : ''} ({Math.round(m.score * 100)}%)
-                          </option>
-                        )
-                      })}
+                      {listedProducts.length > 0 && (
+                        <optgroup label={`Da lista: ${line.tripItem ?? ''}`}>
+                          {listedProducts.map((p) => {
+                            const label = cookingName(p.name, p.description)
+                            return (
+                              <option key={`l-${p.id}`} value={p.id}>
+                                {label}
+                                {label !== p.name ? ` · ${p.name}` : ''}
+                              </option>
+                            )
+                          })}
+                        </optgroup>
+                      )}
+                      {matches
+                        .filter((m) => !listedProducts.some((p) => p.id === m.productId))
+                        .map((m) => {
+                          const p = products.find((x) => x.id === m.productId)!
+                          const label = cookingName(p.name, p.description)
+                          return (
+                            <option key={m.productId} value={m.productId}>
+                              {label}
+                              {label !== p.name ? ` · ${p.name}` : ''} ({Math.round(m.score * 100)}%)
+                            </option>
+                          )
+                        })}
                       {products
-                        .filter((p) => !matches.some((m) => m.productId === p.id))
+                        .filter(
+                          (p) =>
+                            !matches.some((m) => m.productId === p.id) &&
+                            !listedProducts.some((x) => x.id === p.id)
+                        )
                         .map((p) => {
                           const label = cookingName(p.name, p.description)
                           return (

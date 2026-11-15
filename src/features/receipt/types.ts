@@ -32,6 +32,12 @@ export interface ReviewLine {
   stockAmount: number
   price: number
   included: boolean
+  /** The Markety list item this line was tied to ("Bolachas"), when there was one. */
+  tripItem?: string | null
+  /** Pantry products that item stands for, offered first in the product picker. */
+  listProductIds?: number[]
+  /** A weak guess left unselected: one tap to confirm. Cleared by choosing a product. */
+  suggestedProductId?: number | null
 }
 
 /** Fill missing Generico fields on drafts saved before this shape. */
