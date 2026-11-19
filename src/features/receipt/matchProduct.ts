@@ -38,15 +38,29 @@ const EXPAND: Record<string, string> = {
   carcaca: 'pao',
 }
 
+/**
+ * "1,5%", "15 %", "3.5%": a fat or sugar percentage says which variant it is, not which product.
+ * Without this "15%" survived as the word "15" and a milk 1.5% never matched a milk 3.5%.
+ */
+const PERCENT = /\d+(?:[.,]\d+)?\s*%/g
+
+function withoutPercent(s: string): string {
+  return s.replace(PERCENT, ' ')
+}
+
 export function words(s: string): string[] {
-  return normalizeReceiptName(s)
+  return normalizeReceiptName(withoutPercent(s))
     .split(' ')
     .filter((t) => t.length > 1 && !NOISE.has(t) && !SIZE_TOKEN.test(t))
     .map((t) => EXPAND[t] ?? t)
 }
 
 function tokenSet(s: string): Set<string> {
-  return new Set(normalizeReceiptName(s).split(' ').filter((t) => t.length > 1))
+  return new Set(
+    normalizeReceiptName(withoutPercent(s))
+      .split(' ')
+      .filter((t) => t.length > 1)
+  )
 }
 
 /**

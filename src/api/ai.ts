@@ -501,6 +501,133 @@ Sem explicações. Preferir nomes já usados quando forem uma boa correspondênc
   }
 }
 
+/** What the model decided about one receipt line. */
+export interface PantryLineMatch {
+  /** The pantry product this line is (same product, not just the same kind), or null. */
+  productId: number | null
+  /** The generic family (no brand, size, % or flavour), or null. */
+  family: string | null
+}
+
+function foldKey(s: string): string {
+  return s
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+}
+
+/**
+ * Read the model's answer `{ "<line id>": { "p": <product id>|null, "f": "<family>"|null } }`.
+ * A product id that is not in the pantry becomes null (a made-up id must never link a line); a
+ * family spelled like an existing one is written the way the pantry already writes it, so
+ * "leite" and "Leite" do not become two families.
+ */
+export function parsePantryMatches(
+  content: string,
+  lineIds: string[],
+  validProductIds: Set<number>,
+  knownFamilies: string[]
+): Record<string, PantryLineMatch> {
+  let raw: unknown
+  try {
+    raw = parseJsonContent(content)
+  } catch {
+    return {}
+  }
+  const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const known = new Map(knownFamilies.map((f) => [foldKey(f), f]))
+  const out: Record<string, PantryLineMatch> = {}
+  for (const id of lineIds) {
+    const v = obj[id]
+    if (!v || typeof v !== 'object') continue
+    const entry = v as Record<string, unknown>
+    const p = typeof entry.p === 'number' && Number.isInteger(entry.p) && validProductIds.has(entry.p) ? entry.p : null
+    let family: string | null = null
+    if (typeof entry.f === 'string') {
+      const f = entry.f.trim().replace(/^["']+|["']+$/g, '').trim()
+      if (f.length >= 2 && f.length <= 40) {
+        family = known.get(foldKey(f)) ?? f.charAt(0).toUpperCase() + f.slice(1)
+      }
+    }
+    if (p != null || family) out[id] = { productId: p, family }
+  }
+  return out
+}
+
+/**
+ * Tie receipt lines to the pantry: which existing product each one is, and which generic family
+ * it belongs to (the family is what lets variants such as milk 1.5% and 3.5% be counted together).
+ * Text only, after the photo was read. Returns lineId → match; on any failure returns {}.
+ */
+export async function matchReceiptLinesToPantry(
+  lines: { id: string; name: string; qty: number; lineTotal: number; listItem?: string | null }[],
+  catalog: string,
+  validProductIds: Set<number>,
+  knownFamilies: string[],
+  signal?: AbortSignal
+): Promise<Record<string, PantryLineMatch>> {
+  if (lines.length === 0 || !catalog.trim()) return {}
+
+  const linesText = lines
+    .map(
+      (l) =>
+        `- id=${l.id}: ${l.name} (qtd ${l.qty}, €${l.lineTotal.toFixed(2)})${l.listItem ? ` [item da lista de compras: ${l.listItem}]` : ''}`
+    )
+    .join('\n')
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 25_000)
+  const onAbort = () => controller.abort()
+  signal?.addEventListener('abort', onAbort)
+  try {
+    const res = await fetch(AI_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: TEXT_MODEL,
+        messages: [
+          {
+            role: 'system',
+            content: `És um assistente de despensa em Português (Portugal). Recebes (A) a despensa do utilizador, com os produtos agrupados por família (nomes genéricos como "Leite", "Bolachas"), e (B) as linhas de um talão de supermercado, com nomes abreviados e cheios de pormenores (marca, tamanho, percentagens como "1,5%", sabor). Algumas linhas trazem o item da lista de compras que o utilizador marcou como comprado nessa ida: é o nome genérico que ele próprio usa.
+
+Para cada linha do talão devolve:
+- "p": o id do produto da despensa que é EXATAMENTE este produto (mesmo tipo, marca e variante, como o mesmo teor de gordura ou o mesmo sabor). Diferenças de tamanho da embalagem ou de número de unidades NÃO contam: "ARROZ AGULHA CNT 1KG" e "Arroz Agulha Continente 5 kg" são o mesmo produto. Se só existir OUTRA variante do mesmo tipo de produto (ex.: a despensa tem leite gordo 3,5% e a linha é leite magro 0,5%), "p" é null. Se não tens a certeza, null: é melhor não associar do que associar mal.
+- "f": a família genérica da linha: um nome curto SEM marca, tamanho, percentagem, sabor nem abreviaturas (ex.: "LEITE UHT MG CNT 1L 1,5%" → "Leite"). Escolhe, por esta ordem: (1) uma família que já existe na despensa e corresponde ao que o produto é, copiada tal e qual; (2) o item da lista de compras da linha, quando existe; (3) um nome genérico novo e curto, no mesmo estilo dos da despensa. Se "p" não é null, "f" é a família desse produto quando ele tem uma. Dá sempre "f", a não ser que a linha não seja um produto (ex.: taxa, saco).
+
+Devolve APENAS JSON válido: um objecto { "<id da linha>": { "p": <id do produto>|null, "f": "<família>"|null }, ... } com uma entrada por linha. Sem explicações.`,
+          },
+          {
+            role: 'user',
+            content: `(A) Despensa:\n${catalog}\n\n(B) Linhas do talão:\n${linesText}`,
+          },
+        ],
+        max_tokens: 4096,
+        temperature: 0,
+        // Same as the list mapping: the default model "thinks" first and can use the whole budget on it.
+        reasoning: { enabled: false },
+      }),
+    })
+    if (!res.ok) return {}
+    const data = await res.json()
+    const content = data.choices?.[0]?.message?.content
+    if (!content) return {}
+    return parsePantryMatches(
+      content,
+      lines.map((l) => l.id),
+      validProductIds,
+      knownFamilies
+    )
+  } catch {
+    return {}
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
+  }
+}
+
 /**
  * Read the model's answer to "which list item is each receipt line": `{ "<line id>": <item number>|null }`.
  * Anything that is not a valid 1-based item number becomes null, so a confused answer ties nothing.

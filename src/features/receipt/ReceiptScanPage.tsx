@@ -20,6 +20,7 @@ import { postStorePrices } from '../../utils/storePrices'
 import { autoLinkCarToVisit } from '../../utils/autoLinkCar'
 import { inferDefaultCarId } from '../../utils/defaultCar'
 import { buildReviewLines } from './buildReviewLines'
+import { buildAiMatches } from './buildAiMatches'
 import { buildTripContext } from './buildTripContext'
 import { fetchMarketyBought } from './marketyTrip'
 import { syncAliasesWithServer } from './receiptAliases'
@@ -522,7 +523,10 @@ export function ReceiptScanPage() {
         controller.signal
       )
       if (cancelled()) return
-      const lines = buildReviewLines(parsed, prodList, undefined, trip)
+      // One more small text question: which pantry product and which family is each line?
+      const aiMatches = await buildAiMatches(parsed, prodList, trip, controller.signal)
+      if (cancelled()) return
+      const lines = buildReviewLines(parsed, prodList, undefined, trip, aiMatches)
       setReviewLines(lines)
       currentImageRef.current = imageDataUrl
       const id = newReceiptDraftId()

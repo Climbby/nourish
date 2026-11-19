@@ -1,3 +1,4 @@
+import type { PantryLineMatch } from '../../api/ai'
 import type { Product } from '../../types/grocy'
 import { getBuyAmountFromDesc, getGenericoFromDesc } from '../../utils/despensaAnalytics'
 import {
@@ -28,21 +29,44 @@ export interface ProductChoice {
 }
 
 /**
+ * A coverage match ("the family label is on the line") is capped at 0.9 (see matchProduct.ts), so
+ * above this the product's own name is what matched, not just the family it belongs to.
+ */
+const OWN_NAME_THRESHOLD = 0.92
+
+/**
  * Pick the product for one receipt line.
  *  - a saved pairing always wins;
- *  - a near-identical name wins;
- *  - otherwise the products the Markety list says were bought (`backedIds`) are preferred;
- *  - a weak guess (between MATCH_THRESHOLD and SURE_THRESHOLD) is only suggested, never picked.
+ *  - the product the AI named wins (it read the whole pantry; see buildAiMatches);
+ *  - when the AI answered but named no product, the line is a new variant of its family: only a
+ *    near-identical product name still wins, anything else is at most a suggestion to confirm.
+ *    (Otherwise the word "leite" matched the family label of every milk and silently picked one,
+ *    whatever its percentage or brand);
+ *  - without an AI answer: a near-identical name wins, then the products the Markety list says
+ *    were bought (`backedIds`), and a weak guess (between MATCH_THRESHOLD and SURE_THRESHOLD) is
+ *    only suggested, never picked.
  */
 export function chooseProduct(
   lineName: string,
   products: Product[],
   aliasId: number | null,
   backedIds?: Set<number>,
-  tripItem?: string | null
+  tripItem?: string | null,
+  /** What the AI said about this line (see buildAiMatches); undefined = it said nothing. */
+  ai?: PantryLineMatch | null
 ): ProductChoice {
   if (aliasId != null && products.some((p) => p.id === aliasId)) {
     return { productId: aliasId, origin: 'alias', suggestedProductId: null, score: 1 }
+  }
+
+  const aiProduct = ai?.productId != null ? products.find((p) => p.id === ai.productId) : undefined
+  if (aiProduct) {
+    return {
+      productId: aiProduct.id,
+      origin: 'fuzzy',
+      suggestedProductId: null,
+      score: productScore(lineName, aiProduct),
+    }
   }
 
   let best: { id: number; score: number } | null = null
@@ -53,6 +77,16 @@ export function chooseProduct(
     if (backedIds?.has(p.id) && (!bestBacked || score > bestBacked.score)) {
       bestBacked = { id: p.id, score }
     }
+  }
+
+  if (ai) {
+    if (best && best.score >= OWN_NAME_THRESHOLD) {
+      return { productId: best.id, origin: 'fuzzy', suggestedProductId: null, score: best.score }
+    }
+    if (best && best.score >= MATCH_THRESHOLD) {
+      return { productId: null, origin: 'ocr', suggestedProductId: best.id, score: best.score }
+    }
+    return { productId: null, origin: 'ocr', suggestedProductId: null, score: best?.score ?? 0 }
   }
 
   if (best && best.score >= EXACT_THRESHOLD) {
@@ -76,7 +110,9 @@ export function buildReviewLines(
   receiptLines: import('./types').ReceiptLine[],
   products: Product[],
   ignoredNames: string[] = loadReceiptIgnoreList(),
-  trip?: TripContext
+  trip?: TripContext,
+  /** What the AI said about each line (index → product and family), see buildAiMatches. */
+  aiMatches?: Record<number, PantryLineMatch>
 ): ReviewLine[] {
   const known = listKnownGenericos(products)
   const existing = new Set(products.map((p) => p.id))
@@ -85,7 +121,8 @@ export function buildReviewLines(
     const aliasId = getAliasProductId(receiptLine.name, existing)
     const tripItem = trip?.lineItems[index] ?? null
     const backed = tripItem ? trip?.backed.get(tripItem) : undefined
-    const choice = chooseProduct(receiptLine.name, products, aliasId, backed, tripItem)
+    const ai = aiMatches?.[index]
+    const choice = chooseProduct(receiptLine.name, products, aliasId, backed, tripItem, ai)
     const productId = choice.productId
     const matched = productId != null ? products.find((p) => p.id === productId) : undefined
     const buyAmount =
@@ -99,7 +136,11 @@ export function buildReviewLines(
 
     const fromProduct = matched ? getGenericoFromDesc(matched.description) : null
     const suggested = suggestGenericoForName(receiptLine.name, known)
-    const generico = (fromProduct || suggested?.label || '').trim()
+    // The AI's family comes before the word-overlap guess: it is what lets "LEITE UHT MG 1L 1,5%"
+    // and "Leite gordo 3,5%" land in the same family. It is only prefilled, the review screen shows
+    // it as "Genérico: …" and it can be changed or dropped before anything is saved.
+    const aiFamily = !fromProduct ? (ai?.family ?? '').trim() : ''
+    const generico = (fromProduct || aiFamily || suggested?.label || '').trim()
 
     return {
       id: `line-${++lineIdCounter}`,
@@ -108,7 +149,7 @@ export function buildReviewLines(
       productName: receiptLine.name,
       generico,
       nameOrigin,
-      genericoChoice: 'pending',
+      genericoChoice: aiFamily ? 'generic' : 'pending',
       stockAmount: buyAmount,
       price: receiptLine.lineTotal,
       included: !isReceiptNameIgnored(receiptLine.name, ignoredNames),
