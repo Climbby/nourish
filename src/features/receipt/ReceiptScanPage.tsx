@@ -24,6 +24,7 @@ import { buildAiMatches } from './buildAiMatches'
 import { buildTripContext } from './buildTripContext'
 import { fetchMarketyBought } from './marketyTrip'
 import { syncAliasesWithServer } from './receiptAliases'
+import { SavedPairings } from './SavedPairings'
 import { commitReceiptLines, type CommitResult } from './commitReceipt'
 import { parseReceipt } from './parsers'
 import { extractReceiptVisionFromDataUrl } from './extractReceiptVision'
@@ -255,6 +256,7 @@ export function ReceiptScanPage() {
   const [drafts, setDrafts] = useState<ReceiptDraft[]>(() => loadReceiptDrafts())
   const [completedReceipts, setCompletedReceipts] = useState<VisitReceiptLink[]>([])
   const [viewingReceipt, setViewingReceipt] = useState<VisitReceiptLink | null>(null)
+  const [showPairings, setShowPairings] = useState(false)
   const [recentExpanded, setRecentExpanded] = useState(false)
   const draftsKey = useProfileScopedKey(RECEIPT_DRAFTS_LEGACY_KEY)
   const draftSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -1156,6 +1158,17 @@ export function ReceiptScanPage() {
                 )}
               </section>
             )}
+
+            <section className="space-y-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowPairings((v) => !v)}
+                className="w-full py-2 text-sm font-medium text-nourish-text-dim focus:outline-none focus:ring-2 focus:ring-nourish-primary rounded-lg"
+              >
+                {showPairings ? 'Esconder associações guardadas' : 'Associações guardadas'}
+              </button>
+              {showPairings && <SavedPairings products={products} />}
+            </section>
           </>
         )}
 

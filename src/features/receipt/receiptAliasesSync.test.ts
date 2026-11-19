@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   getAliasProductId,
   getAllAliases,
+  removeAlias,
   setAlias,
   syncAliasesWithServer,
 } from './receiptAliases'
@@ -78,5 +79,83 @@ describe('syncAliasesWithServer', () => {
     setAlias('veetabix 430g', 30)
     await syncAliasesWithServer(new Set([7, 22, 25, 30]), fakeFetch({ 'pao da avo': 25 }, []))
     expect(getAliasProductId('veetabix 430g')).toBe(30)
+  })
+})
+
+/** A server that remembers what is POSTed to it, like the real one. */
+function statefulServer(initial: Record<string, number>) {
+  const server: Record<string, number> = { ...initial }
+  const fetchFn = (async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      const changes = JSON.parse(String(init.body)).aliases as Record<string, number | null>
+      for (const [k, v] of Object.entries(changes)) {
+        if (v === null) delete server[k]
+        else server[k] = v
+      }
+      return { ok: true, json: async () => ({ ok: true }) }
+    }
+    return { ok: true, json: async () => ({ aliases: { ...server } }) }
+  }) as unknown as typeof fetch
+  return { server, fetchFn }
+}
+
+describe('deleting a pairing sticks across devices', () => {
+  beforeEach(() => {
+    localStorage.clear()
+  })
+  const all = new Set([1, 2, 5, 7])
+
+  it('a pairing deleted on another device is dropped here, not sent back to the server', async () => {
+    const s = statefulServer({ 'pao da avo': 1, 'queijo flamengo': 2 })
+    await syncAliasesWithServer(all, s.fetchFn) // this device learns a and b
+    expect(getAliasProductId('pao da avo')).toBe(1)
+
+    delete s.server['pao da avo'] // another device deleted it
+    await syncAliasesWithServer(all, s.fetchFn)
+
+    expect(getAliasProductId('pao da avo')).toBeNull()
+    expect(getAliasProductId('queijo flamengo')).toBe(2)
+    expect(s.server).toEqual({ 'queijo flamengo': 2 })
+  })
+
+  it('a pairing deleted here stays deleted even if the server could not be told at the time', async () => {
+    const s = statefulServer({ 'cereais pretos': 5 })
+    await syncAliasesWithServer(all, s.fetchFn)
+
+    removeAlias('CEREAIS PRETOS')
+    expect(getAliasProductId('cereais pretos')).toBeNull()
+    await Promise.resolve()
+
+    await syncAliasesWithServer(all, s.fetchFn)
+    expect(getAliasProductId('cereais pretos')).toBeNull() // not brought back from the server
+    expect(s.server).toEqual({}) // and the server was told
+  })
+
+  it('pairing the same name again after deleting it works', async () => {
+    const s = statefulServer({ 'cereais pretos': 5 })
+    await syncAliasesWithServer(all, s.fetchFn)
+    removeAlias('cereais pretos')
+    setAlias('cereais pretos', 7)
+    // In a real browser the two background pushes reach the server; unit tests never push.
+    s.server['cereais pretos'] = 7
+    await syncAliasesWithServer(all, s.fetchFn)
+    expect(getAliasProductId('cereais pretos')).toBe(7)
+    expect(s.server['cereais pretos']).toBe(7)
+  })
+
+  it('a pairing made on this device after a sync is still sent up', async () => {
+    const s = statefulServer({ 'pao da avo': 1 })
+    await syncAliasesWithServer(all, s.fetchFn)
+    setAlias('sumo de laranja', 2)
+    await syncAliasesWithServer(all, s.fetchFn)
+    expect(s.server).toEqual({ 'pao da avo': 1, 'sumo de laranja': 2 })
+  })
+
+  it('an emptied server is taken for a wiped one: this device sends its pairings back', async () => {
+    const s = statefulServer({ 'pao da avo': 1, 'queijo flamengo': 2 })
+    await syncAliasesWithServer(all, s.fetchFn)
+    for (const k of Object.keys(s.server)) delete s.server[k]
+    await syncAliasesWithServer(all, s.fetchFn)
+    expect(s.server).toEqual({ 'pao da avo': 1, 'queijo flamengo': 2 })
   })
 })

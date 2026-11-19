@@ -45,15 +45,16 @@ function canReachServer(): boolean {
   return typeof window !== 'undefined' && typeof fetch === 'function'
 }
 
-function pushToServer(changes: Record<string, number | null>, fetchFn: typeof fetch = fetch): Promise<void> {
-  if (Object.keys(changes).length === 0) return Promise.resolve()
+/** Resolves true when there was nothing to send or the server took it, false when it did not. */
+function pushToServer(changes: Record<string, number | null>, fetchFn: typeof fetch = fetch): Promise<boolean> {
+  if (Object.keys(changes).length === 0) return Promise.resolve(true)
   return fetchFn(SERVER_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ aliases: changes }),
   }).then(
-    () => undefined,
-    () => undefined
+    (res) => res.ok !== false,
+    () => false
   )
 }
 
@@ -84,11 +85,45 @@ export function getAliasProductId(
   return null
 }
 
+/**
+ * Two small lists of names kept next to the pairings, so a deletion sticks across devices:
+ *  - SYNCED: the names the server had at this device's last good sync. A name this device has but
+ *    the server no longer has, and that was in SYNCED, was deleted on another device: drop it here
+ *    instead of sending it back up.
+ *  - REMOVED: names deleted here that the server has not been told about yet (offline), so the
+ *    server's copy does not bring them back.
+ */
+const SYNCED_KEY = 'nourish-receipt-aliases-synced'
+const REMOVED_KEY = 'nourish-receipt-aliases-removed'
+
+function loadKeySet(storageKey: string): Set<string> | null {
+  if (!hasLocalStorage()) return null
+  try {
+    const raw = localStorage.getItem(storageKey)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed) ? new Set(parsed.filter((k): k is string => typeof k === 'string')) : null
+  } catch {
+    return null
+  }
+}
+
+function saveKeySet(storageKey: string, keys: Set<string>) {
+  if (!hasLocalStorage()) return
+  try {
+    localStorage.setItem(storageKey, JSON.stringify([...keys]))
+  } catch {
+    /* storage blocked or full: the sync just behaves as before */
+  }
+}
+
 export function setAlias(receiptName: string, productId: number) {
   const map = loadMap()
   const key = aliasKey(receiptName)
   map[key] = productId
   saveMap(map)
+  const removed = loadKeySet(REMOVED_KEY)
+  if (removed?.delete(key)) saveKeySet(REMOVED_KEY, removed)
   pushInBackground({ [key]: productId })
 }
 
@@ -97,7 +132,15 @@ export function removeAlias(receiptName: string) {
   const key = aliasKey(receiptName)
   delete map[key]
   saveMap(map)
-  pushInBackground({ [key]: null })
+  const removed = loadKeySet(REMOVED_KEY) ?? new Set<string>()
+  removed.add(key)
+  saveKeySet(REMOVED_KEY, removed)
+  if (!canReachServer()) return
+  void pushToServer({ [key]: null }).then((ok) => {
+    if (!ok) return
+    const left = loadKeySet(REMOVED_KEY)
+    if (left?.delete(key)) saveKeySet(REMOVED_KEY, left)
+  })
 }
 
 /** Repoint every alias that pointed at `fromId` onto `toId`. */
@@ -141,8 +184,9 @@ const RETIRED_ALIASES = [
   '12 cere fla aucha choco',
   '12 pizza fiambre e quei',
   'agua nascauch6x15',
+  'cer esp silh cnt eq fr ver 375g', // the exact line of its own product sent to Cereais pétalas
 ]
-const PURGE_MARKER = 'nourish-alias-purge-2026-11-19'
+const PURGE_MARKER = 'nourish-alias-purge-2026-11-19b'
 
 export function purgeRetiredAliases(): void {
   if (!hasLocalStorage()) return
@@ -181,20 +225,32 @@ export async function syncAliasesWithServer(
     const body = (await res.json()) as { aliases?: unknown }
     const server = cleanMap(body.aliases)
     const local = cleanMap(loadMap())
+    const removed = loadKeySet(REMOVED_KEY) ?? new Set<string>()
+    const synced = loadKeySet(SYNCED_KEY) // null = this device never synced this way before
 
     const changes: Record<string, number | null> = {}
     const merged: Record<string, number> = {}
     for (const [key, id] of Object.entries(server)) {
-      if (existingProductIds.has(id)) merged[key] = id
+      if (removed.has(key)) changes[key] = null // forgotten here, tell the server
+      else if (existingProductIds.has(id)) merged[key] = id
       else changes[key] = null // forget a pairing to a deleted product
     }
     for (const [key, id] of Object.entries(local)) {
-      if (key in merged || !existingProductIds.has(id)) continue
+      if (key in merged || removed.has(key) || !existingProductIds.has(id)) continue
+      // Deleted on another device: drop it here too. (An empty server is more likely wiped than
+      // emptied one by one, so then this device's pairings are sent back up instead.)
+      if (synced?.has(key) && !(key in server) && Object.keys(server).length > 0) continue
       merged[key] = id
       changes[key] = id // the server had nothing usable for it: share this browser's
     }
     saveMap(merged)
-    await pushToServer(changes, fetchFn)
+    const ok = await pushToServer(changes, fetchFn)
+    // What the server now has: its own names that were kept, plus what was just sent if that worked.
+    saveKeySet(
+      SYNCED_KEY,
+      new Set(Object.keys(merged).filter((key) => key in server || (ok && changes[key] === merged[key])))
+    )
+    if (ok) saveKeySet(REMOVED_KEY, new Set())
   } catch {
     /* offline: keep what this browser has */
   }
