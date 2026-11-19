@@ -63,4 +63,20 @@ describe('syncAliasesWithServer', () => {
     await syncAliasesWithServer(new Set([18]), fakeFetch({}, [], false))
     expect(getAllAliases()).toEqual({ 'qj light': 18 })
   })
+
+  it('forgets the retired bad pairings once, and does not send them back up', async () => {
+    setAlias('veetabix 430g', 22)
+    setAlias('so este browser', 7)
+    const calls: Call[] = []
+    await syncAliasesWithServer(new Set([7, 22, 25]), fakeFetch({ 'pao da avo': 25 }, calls))
+
+    expect(getAliasProductId('veetabix 430g')).toBeNull()
+    expect(getAliasProductId('so este browser')).toBe(7)
+    expect(posted(calls)).toEqual([{ 'so este browser': 7 }])
+
+    // once per device: a pairing made after that is kept
+    setAlias('veetabix 430g', 30)
+    await syncAliasesWithServer(new Set([7, 22, 25, 30]), fakeFetch({ 'pao da avo': 25 }, []))
+    expect(getAliasProductId('veetabix 430g')).toBe(30)
+  })
 })

@@ -130,6 +130,40 @@ function cleanMap(raw: unknown): Record<string, number> {
 }
 
 /**
+ * Pairings removed on 19 Nov 2026 because they made no sense (a chocolate cereal on diet cereal,
+ * Weetabix on petal cereal, a ham pizza on a tuna pizza, a water pack on an inactive product).
+ * They were deleted on the server, but every device still has its own copy and the sync sends a
+ * name the server lacks back up, so each device forgets them once, before it syncs.
+ */
+const RETIRED_ALIASES = [
+  'veetabix 430g',
+  'i2 cere fla aucha choc',
+  '12 cere fla aucha choco',
+  '12 pizza fiambre e quei',
+  'agua nascauch6x15',
+]
+const PURGE_MARKER = 'nourish-alias-purge-2026-11-19'
+
+export function purgeRetiredAliases(): void {
+  if (!hasLocalStorage()) return
+  try {
+    if (localStorage.getItem(PURGE_MARKER)) return
+    const map = loadMap()
+    let changed = false
+    for (const key of RETIRED_ALIASES) {
+      if (key in map) {
+        delete map[key]
+        changed = true
+      }
+    }
+    if (changed) saveMap(map)
+    localStorage.setItem(PURGE_MARKER, '1')
+  } catch {
+    /* storage blocked: the sync just behaves as before */
+  }
+}
+
+/**
  * Share the pairings between devices. The server's answer wins (every device
  * writes to it), pairings only this browser knows are sent up, and any pairing
  * that points at a product that no longer exists is dropped on both sides.
@@ -140,6 +174,7 @@ export async function syncAliasesWithServer(
   existingProductIds: ReadonlySet<number>,
   fetchFn: typeof fetch = fetch
 ): Promise<void> {
+  purgeRetiredAliases()
   try {
     const res = await fetchFn(SERVER_URL, { cache: 'no-store' })
     if (!res.ok) return
