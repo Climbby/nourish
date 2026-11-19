@@ -1,0 +1,98 @@
+# GPS battery saver: when the phone's high-accuracy GPS is allowed to be on.
+# Added 2026-11-18, at the owner's request (replaces the narrow automation
+# francisco_gps_preciso_ao_sair of 2026-11-15, which the deploy script now removes).
+#
+# Why: the Companion app's own ring rule (Home/Auchan zone + trigger range) can get stuck ON.
+# On 18 Nov at 09:00 a noisy 100 m fix at home made the app log "entered zone.home_expanded"
+# with no matching "entered zone.home", and high accuracy stayed on for 4+ hours on the home
+# Wi-Fi. Earlier days it was on for only 2-16 minutes in total.
+#
+# The rule (owner's words, 18 Nov): off on any Wi-Fi; on again when the Wi-Fi is lost; off when
+# some kilometres from home; on again when back inside that radius.
+#
+#   WANT ON  =  the phone is on NO Wi-Fi  AND  it is within RADIUS_KM of home OR of Auchan
+#
+#   (Auchan was added at the owner's word on 18 Nov as "a zone of interest": the same 5 km around it
+#   also enables high accuracy. To add another zone, put its entity in the `zones` list below.)
+#
+#   - Wi-Fi lost must last 15 s (delay_on) and Wi-Fi back 10 s (delay_off): a router/extender
+#     roam shows as "<not connected>" for 1-3 s, and Wi-Fi that drops for 4-45 s is common at home.
+#   - RADIUS_KM = 5 around each zone. The three supermarket zones are 2.3, 3.4 and 3.8 km from home,
+#     so they are inside the home radius. Auchan is 2.3 km from home, so its 5 km reaches about
+#     7.3 km from home on the far side. Hysteresis: off only when beyond 5.0 km from ALL zones, on
+#     again below 4.5 km from ANY (no flapping at the edge).
+#   - No time cap at home (owner's word, 18 Nov): if the Wi-Fi stays down while you are home, GPS
+#     stays on until it is back. (A 10-minute cap was added the same day and removed at his word.)
+#   - If the Wi-Fi sensor or every distance is unknown/unavailable, the last answer is kept.
+#
+# The automation below then makes the phone match: whenever "wanted" and the phone's own
+# `binary_sensor.telemovel_francisco_high_accuracy_mode` disagree, it sends force_on or force_off
+# through the Companion app. That also corrects the app's own ring rule when it switches GPS on
+# while the phone is on Wi-Fi, because it re-checks 30 s after the phone's state changes and every 10 minutes.
+# The ring rule in the Companion app stays as a fallback for when HA can't be reached.
+#
+# Change the radius or the zones: edit the `set` lines below and redeploy.
+# Switch it off: disable automation.gps_preciso_sem_wi_fi_e_perto_de_casa in HA (the phone then goes
+# back to the app's own rules).
+
+template:
+  - binary_sensor:
+      - name: "GPS preciso desejado"
+        unique_id: gps_preciso_desejado
+        icon: mdi:crosshairs-gps
+        delay_on: "00:00:15"
+        delay_off: "00:00:10"
+        state: >-
+          {% set radius_km = 5.0 %}
+          {% set hysteresis_km = 0.5 %}
+          {% set zones = ['zone.home', 'zone.auchan'] %}
+          {% set wifi = states('sensor.telemovel_francisco_wi_fi_connection') %}
+          {% set limit = radius_km if this.state == 'on' else radius_km - hysteresis_km %}
+          {% set ns = namespace(known=false, near=false) %}
+          {% for z in zones %}
+            {% set d = distance(z, 'device_tracker.telemovel_francisco') %}
+            {% if d is not none %}
+              {% set ns.known = true %}
+              {% if d < limit %}{% set ns.near = true %}{% endif %}
+            {% endif %}
+          {% endfor %}
+          {% if wifi in ['unknown', 'unavailable', ''] or not ns.known %}
+            {{ this.state == 'on' }}
+          {% else %}
+            {{ wifi == '<not connected>' and ns.near }}
+          {% endif %}
+
+automation:
+  - id: gps_preciso_wi_fi_e_distancia
+    alias: "GPS preciso: sem Wi-Fi e perto de casa"
+    description: >-
+      Faz o modo de alta precisao do telemovel igualar binary_sensor.gps_preciso_desejado
+      (ligado so sem Wi-Fi e a menos de 5 km de casa ou do Auchan). Envia force_on/force_off pela app Companion
+      quando os dois discordam.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.gps_preciso_desejado
+        to: ["on", "off"]
+      - trigger: state
+        entity_id: binary_sensor.telemovel_francisco_high_accuracy_mode
+        to: ["on", "off"]
+        for: "00:00:30"
+      - trigger: time_pattern
+        minutes: "/10"
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: >-
+          {% set want = states('binary_sensor.gps_preciso_desejado') %}
+          {% set now_on = states('binary_sensor.telemovel_francisco_high_accuracy_mode') %}
+          {{ want in ['on', 'off'] and now_on in ['on', 'off'] and want != now_on }}
+    actions:
+      - action: notify.mobile_app_telemovel_francisco
+        data:
+          message: command_high_accuracy_mode
+          data:
+            command: "{{ 'force_on' if is_state('binary_sensor.gps_preciso_desejado', 'on') else 'force_off' }}"
+            ttl: 0
+            priority: high

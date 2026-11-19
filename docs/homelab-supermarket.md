@@ -14,7 +14,7 @@ flowchart LR
   HA --> N8N --> API --> N8N --> Phone
 ```
 
-Leave home also `POST /event` with `leave_home` (for Perfil metrics).
+Leave home used to also `POST /event` with `leave_home` (a count of leaves per week and month that nothing in Nourish shows, so the Perfil did not use it). The home automation stopped sending it on 2026-11-13; the server still accepts the type.
 
 ## Endpoints (CT117 :8787, proxied as `/nourish/` on nginx)
 

@@ -18,6 +18,6 @@
   "_notes": {
     "distance_home_auchan_m": 2319,
     "companion_trigger_range": "Use 400–800 m. At 1000 m the expanded rings almost touch; above ~1100 m they overlap and multi-zone high-accuracy can misbehave.",
-    "high_accuracy": "Owned by the Companion app (zone + trigger range). Do not force_on/force_off from HA — nourish_high_accuracy_gps.yaml was removed."
+    "high_accuracy": "Companion app (zone + trigger range) is the fallback. Since 2026-11-18 HA decides with limits: ha-packages/nourish_gps_battery.yaml turns it on only with no Wi-Fi and within 5 km of home, off otherwise (docs/homelab-monitoring.md). nourish_high_accuracy_gps.yaml (force on while away, no limits) stays removed; francisco_gps_preciso_ao_sair (2026-11-15) was replaced by the new package."
   }
 }

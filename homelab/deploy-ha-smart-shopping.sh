@@ -36,7 +36,13 @@ def guest(cmd: str, stdin: str | None = None) -> str:
     data = json.loads(r.stdout)
     if data.get("exitcode", 0) != 0:
         raise SystemExit(data.get("err-data") or data)
-    return data.get("out-data") or ""
+    out = data.get("out-data") or ""
+    # `qm guest exec` returns the guest's UTF-8 bytes as latin-1 characters ("—" arrives as "â\x80\x94").
+    # Undo that, or any file read here and written back (automations.yaml) comes out double-encoded.
+    try:
+        return out.encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        return out
 
 
 def guest_write(path: str, content: str) -> None:
@@ -84,8 +90,11 @@ for legacy in (
     "nourish_supermarket_metrics.yaml",
     # Companion app owns high-accuracy now (zone + trigger range); do not force_on/off.
     "nourish_high_accuracy_gps.yaml",
-    # Redundant duplicate _2 entity if a UI helper also exists — package is canonical.
-    # "nourish_wifi_presence.yaml" — do NOT delete; automations depend on it.
+    # The home Wi-Fi sensor is the UI helper binary_sensor.francisco_em_wifi_de_casa
+    # (Settings > Devices & services > Helpers); the presence automations below read THAT one.
+    # This package only made a redundant "_2" copy that nothing used, so it was removed
+    # (2026-11-08). Do not re-add it.
+    "nourish_wifi_presence.yaml",
 ):
     guest(f"rm -f /mnt/data/supervisor/homeassistant/packages/{legacy}")
 
@@ -123,13 +132,31 @@ import yaml
 autos = yaml.safe_load(guest("cat /mnt/data/supervisor/homeassistant/automations.yaml")) or []
 
 leave_home_triggers = [
-    # Wi-Fi disconnect is the fast path (~45 s). Zone/person are GPS backups only.
-    {"trigger": "state", "entity_id": "binary_sensor.francisco_em_wifi_de_casa", "from": "on", "to": "off", "for": {"seconds": 45}, "id": "wifi"},
-    {"trigger": "zone", "entity_id": "person.francisco_fernandes", "zone": "zone.home", "event": "leave", "id": "zone"},
-    {"trigger": "state", "entity_id": "person.francisco_fernandes", "from": "home", "id": "person"},
+    # ONE trigger (2026-11-13, owner's request): wake the rule the moment Wi-Fi AND GPS both
+    # say you are away (Wi-Fi sensor off, person not home) and that has held for 5 s. It
+    # replaced three triggers (Wi-Fi off, zone leave, person leaves home) plus a condition
+    # that checked the same thing: the two GPS triggers were the same signal twice. Whichever
+    # of Wi-Fi and GPS comes second makes the sentence true (usually GPS, which lags when you
+    # walk out). The 5 s wait (it was 5 s on the old Wi-Fi trigger, set 2026-11-10; before
+    # that 45 s) filters the 1-3 s `<not connected>` blip the Wi-Fi sensor emits while roaming
+    # between home APs/bands (router / 5GHz / extender), and a short GPS blip out of the zone.
+    # Stops the false leaves from a Wi-Fi dropout while GPS says home (19 of 20 dropouts
+    # between 31 Oct and 10 Nov) and from a GPS drift while the phone is still on the home
+    # Wi-Fi. Cost: a real leave is announced when GPS catches up, not when the Wi-Fi drops
+    # (and about 5 s later than before when GPS is the second signal), a leave that GPS never
+    # sees is not announced, and an unavailable Wi-Fi sensor stops it.
+    {
+        "trigger": "template",
+        "value_template": (
+            "{{ is_state('binary_sensor.francisco_em_wifi_de_casa', 'off') "
+            "and not is_state('person.francisco_fernandes', 'home') }}"
+        ),
+        "for": {"seconds": 5},
+        "id": "wifi_and_gps",
+    },
 ]
-# Suppress the slow GPS backup firing minutes after the Wi-Fi trigger already ran.
 leave_home_conditions = [
+    # Suppress a second leave notification (e.g. a later wobble) right after the first one ran.
     {
         "condition": "template",
         "value_template": (
@@ -147,34 +174,40 @@ leave_home_actions = [
             "message": "{{ state_attr('person.francisco_fernandes', 'friendly_name') | default('Francisco') }} saiu de casa",
         },
     },
-    {"action": "rest_command.nourish_event_leave_home"},
+    # `rest_command.nourish_event_leave_home` (POST /event leave_home, a leave counter that
+    # nothing in Nourish reads) was removed from here on 2026-11-13 at the owner's request.
+    # Its rest_command is still defined in ha-packages/nourish_smart_shopping.yaml.
     {"action": "rest_command.nourish_despensa_check"},
 ]
 
 arrive_home_triggers = [
-    # GPS/geofence backup path, debounced 120s: a momentary drift/geofence blip into
-    # zone.home (e.g. the 18s 12:52 phantom) no longer fires a false "chegou a casa".
-    # The zone-enter trigger was removed — it is the same transition as person->home
-    # but cannot take `for`, so it reintroduced an un-debounced path.
-    {"trigger": "state", "entity_id": "person.francisco_fernandes", "to": "home", "for": {"seconds": 120}, "id": "person"},
-    # `for` debounces the 1-3s `<not connected>` blip the Wi-Fi sensor emits while
-    # roaming between home APs/bands (router / 5GHz / extender); without it every
-    # roam flipped this off->on and fired a spurious "chegou a casa". `id: wifi`
-    # lets the condition below suppress the case where the person never left.
-    {"trigger": "state", "entity_id": "binary_sensor.francisco_em_wifi_de_casa", "from": "off", "to": "on", "for": {"seconds": 45}, "id": "wifi"},
+    # GPS path: fires the moment person -> home, with NO wait. The old 120 s debounce was
+    # removed on 2026-11-10 at the owner's request (he wants arrival to be instant, e.g.
+    # for a garage door). Cost: a drift/geofence blip into zone.home (like the 18 s
+    # 12:52 phantom) can now fire a false "chegou a casa"; the 5-minute cooldown in the
+    # conditions below limits that to one per 5 minutes.
+    # The zone-enter trigger was removed earlier: it is the same transition as person->home.
+    {"trigger": "state", "entity_id": "person.francisco_fernandes", "to": "home", "id": "gps"},
+    # Waits only 5 s (set 2026-11-10 at the owner's request; it was 45 s) so the 1-3 s
+    # `<not connected>` blip the Wi-Fi sensor emits while roaming between home APs/bands
+    # (router / 5GHz / extender) does not count as arriving. `id: wifi` lets the condition
+    # below ignore it while GPS already says the person is home.
+    {"trigger": "state", "entity_id": "binary_sensor.francisco_em_wifi_de_casa", "from": "off", "to": "on", "for": {"seconds": 5}, "id": "wifi"},
 ]
 # Only fire on a genuine arrival: the Wi-Fi trigger is ignored if the person is
-# already 'home' AND we have not left recently (intra-home roam). Person/zone
-# triggers (no id) always pass. If leave-home fired via Wi-Fi but GPS person is
-# still 'home', Wi-Fi reconnect must still announce arrival.
+# already 'home' (GPS never saw you leave, so a Wi-Fi return is just a flicker at home
+# or the same arrival GPS already announced). The GPS trigger (id: gps) always passes.
+# Changed 2026-11-13 at the owner's request: `trigger.id != 'wifi'` became
+# `trigger.id == 'gps'` (same result, there are only these two triggers), and the third
+# part, "the leave rule ran in the last 8 hours (28800 s)", was dropped. It only helped
+# when GPS stayed on 'home' the whole time you were away (the owner doesn't care about
+# those), and it let a false "saiu de casa" open the door to false arrivals for 8 h.
 arrive_home_conditions = [
     {
         "condition": "template",
         "value_template": (
-            "{{ trigger.id != 'wifi' "
-            "or not is_state('person.francisco_fernandes', 'home') "
-            "or (state_attr('automation.francisco_sai_de_casa', 'last_triggered') is not none "
-            "and (as_timestamp(now()) - as_timestamp(state_attr('automation.francisco_sai_de_casa', 'last_triggered'))) < 28800) }}"
+            "{{ trigger.id == 'gps' "
+            "or not is_state('person.francisco_fernandes', 'home') }}"
         ),
     },
     # Cooldown: collapse the two arrival paths (person/geofence + Wi-Fi reconnect) into a
@@ -224,6 +257,13 @@ if not patch_automation(autos, "francisco_sai_de_casa", leave_home_triggers, lea
 if not patch_automation(autos, "francisco_chega_a_casa", arrive_home_triggers, arrive_home_actions, arrive_home_conditions):
     sys.exit("automation francisco_chega_a_casa not found")
 
+
+# The narrow automation "GPS preciso ao sair do Wi-Fi de casa" (francisco_gps_preciso_ao_sair, added
+# 2026-11-15) is replaced by ha-packages/nourish_gps_battery.yaml (2026-11-18, owner's request: high
+# accuracy only with no Wi-Fi and within 5 km of home). Remove the old one here, or the two would fight
+# over force_on / force_off.
+autos = [a for a in autos if a.get("id") != "francisco_gps_preciso_ao_sair"]
+
 guest_write("/mnt/data/supervisor/homeassistant/automations.yaml", yaml.dump(autos, allow_unicode=True, sort_keys=False))
 print("HA config written")
 PY
@@ -246,7 +286,7 @@ fi
 echo ""
 echo "Deployed packages:"
 echo "  homelab_health, homelab_alerts, homelab_nourish_metrics, homelab_proxmox"
-echo "  nourish_smart_shopping, nourish_wifi_presence, nourish_supermarket_discovery"
+echo "  nourish_smart_shopping, nourish_supermarket_discovery, nourish_gps_battery"
 echo ""
 echo "Next: import homelab/n8n/nourish-sync-shop-interval-import.json into n8n (CT114)."
 echo "Restart guessit-bot on CT120 after deploying bot health endpoint (:8090/health)."
