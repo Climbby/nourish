@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { parsePantryMatches } from '../../api/ai'
 import type { Product } from '../../types/grocy'
 import { buildReviewLines, chooseProduct } from './buildReviewLines'
+import { cleanListItemName, familyForListItem, type TripContext } from './marketyTrip'
 import { coverage, words } from './matchProduct'
 import { buildPantryCatalog } from './pantryCatalog'
 import type { ReceiptLine } from './types'
@@ -169,5 +170,57 @@ describe('the AI answer in the review lines', () => {
     const without = buildReviewLines([line('ARROZ AGULHA CIGALA 1KG')], pantry, [], undefined, {})
     expect(without[0].productId).toBe(withAi[0].productId)
     expect(without[0].genericoChoice).toBe('pending')
+  })
+})
+
+describe('the Markety item decides the family', () => {
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  const cereals = prod(1, 'Cereais pétalas', 'Cereais')
+  const cookies = prod(2, 'Bolachas Maria 200g', 'Bolachas')
+  const cheese = prod(3, 'Queijo')
+  const pantry = [cereals, cookies, cheese]
+
+  it('cleans the amounts off a list item', () => {
+    expect(cleanListItemName('Bifanas 500 ou 600gr +/-')).toBe('Bifanas')
+    expect(cleanListItemName('Leite 1L')).toBe('Leite')
+    expect(cleanListItemName('Pack 6 águas')).toBe('Pack 6 águas')
+    expect(cleanListItemName('Bananas ou maçã')).toBe('Bananas ou maçã')
+  })
+
+  it('uses the family the list item already has in the pantry, else the item name itself', () => {
+    expect(familyForListItem('Bolachas doces', new Set([2]), pantry)).toBe('Bolachas')
+    expect(familyForListItem('Cereais', new Set([1]), pantry)).toBe('Cereais')
+    expect(familyForListItem('Queijo flamengo', new Set([3]), pantry)).toBe('Queijo flamengo')
+    expect(familyForListItem('Fiambre', undefined, pantry)).toBe('Fiambre')
+  })
+
+  it('a line tied to a list item gets that family, whatever the AI said', () => {
+    const trip: TripContext = {
+      items: ['Bolachas doces', 'Fiambre'],
+      lineItems: ['Bolachas doces', 'Fiambre'],
+      backed: new Map([
+        ['Bolachas doces', new Set([2])],
+        ['Fiambre', new Set<number>()],
+      ]),
+    }
+    const rows = buildReviewLines([line('PAST ELITE CHOC 200G'), line('FIAMBRE DA PA FATIADO CNT')], pantry, [], trip, {
+      0: { productId: null, family: 'Biscoitos' },
+      1: { productId: null, family: 'Charcutaria' },
+    })
+    expect(rows[0].generico).toBe('Bolachas')
+    expect(rows[0].genericoChoice).toBe('generic')
+    expect(rows[1].generico).toBe('Fiambre')
+    expect(rows[1].genericoChoice).toBe('generic')
+  })
+
+  it('a line that was not on the list still gets the AI family', () => {
+    const trip: TripContext = { items: ['Fiambre'], lineItems: [null], backed: new Map([['Fiambre', new Set<number>()]]) }
+    const [row] = buildReviewLines([line('NATAS CULINARIA CNT 20%')], pantry, [], trip, {
+      0: { productId: null, family: 'Natas' },
+    })
+    expect(row.generico).toBe('Natas')
   })
 })

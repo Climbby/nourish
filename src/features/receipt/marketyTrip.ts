@@ -7,7 +7,7 @@
  * it against the whole pantry, which is how cookies ended up on a detergent.
  */
 import type { Product } from '../../types/grocy'
-import { getGenericoFromDesc, getNomeCurtoFromDesc } from '../../utils/despensaAnalytics'
+import { familyKey, getGenericoFromDesc, getNomeCurtoFromDesc } from '../../utils/despensaAnalytics'
 import { coverage } from './matchProduct'
 import { normalizeReceiptName } from './parsers/utils'
 
@@ -170,4 +170,42 @@ export function guessLineItem(lineName: string, items: string[]): string | null 
     if (fit >= BACKED_FIT && (!best || fit > best.fit)) best = { item, fit }
   }
   return best?.item ?? null
+}
+
+/** The trailing amounts of a list item: "Bifanas 500 ou 600gr +/-" → "Bifanas". */
+const TRAILING_AMOUNT =
+  /\s+\d[\d.,]*\s*(?:g|gr|kg|ml|cl|l|un)?(?:\s+(?:ou|e)\s+\d[\d.,]*\s*(?:g|gr|kg|ml|cl|l|un)?)*\s*(?:\+\/-)?\s*$/i
+
+/** A list item as a family name: what you typed in Markety, without the amounts. */
+export function cleanListItemName(item: string): string {
+  return item.replace(TRAILING_AMOUNT, '').trim() || item.trim()
+}
+
+/**
+ * The family a receipt line belongs to, given the Markety item it was tied to. In Markety you shop
+ * by the generic name ("Leite", "Bolachas doces"), which is what a family is. If the pantry
+ * products that item stands for already have a family, that family is used (so "Bolachas doces"
+ * joins the existing "Bolachas" instead of starting a second one); otherwise the item's own name is.
+ */
+export function familyForListItem(
+  item: string,
+  backedIds: Set<number> | undefined,
+  products: Product[]
+): string {
+  const itemKey = familyKey(item, null)
+  const tally = new Map<string, { label: string; n: number }>()
+  for (const id of backedIds ?? []) {
+    const label = getGenericoFromDesc(products.find((p) => p.id === id)?.description ?? null)?.trim()
+    if (!label) continue
+    const key = familyKey(label, null)
+    const t = tally.get(key)
+    if (t) t.n++
+    else tally.set(key, { label, n: 1 })
+  }
+  let best: { label: string; n: number } | null = null
+  for (const [key, t] of tally) {
+    if (key === itemKey) return t.label
+    if (!best || t.n > best.n) best = t
+  }
+  return best?.label ?? cleanListItemName(item)
 }

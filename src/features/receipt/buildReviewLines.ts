@@ -5,7 +5,7 @@ import {
   listKnownGenericos,
   suggestGenericoForName,
 } from '../../utils/genericoSuggestions'
-import type { TripContext } from './marketyTrip'
+import { familyForListItem, type TripContext } from './marketyTrip'
 import { MATCH_THRESHOLD, SURE_THRESHOLD, productScore } from './matchProduct'
 import { getAliasProductId } from './receiptAliases'
 import { isReceiptNameIgnored, loadReceiptIgnoreList } from './receiptIgnore'
@@ -136,10 +136,11 @@ export function buildReviewLines(
 
     const fromProduct = matched ? getGenericoFromDesc(matched.description) : null
     const suggested = suggestGenericoForName(receiptLine.name, known)
-    // The AI's family comes before the word-overlap guess: it is what lets "LEITE UHT MG 1L 1,5%"
-    // and "Leite gordo 3,5%" land in the same family. It is only prefilled, the review screen shows
-    // it as "Genérico: …" and it can be changed or dropped before anything is saved.
-    const aiFamily = !fromProduct ? (ai?.family ?? '').trim() : ''
+    // A new product's family comes from what you said in Markety ("Leite"), because that is the
+    // generic name you shop by; the AI's family is for lines that were not on the list. It is only
+    // prefilled: the review screen shows it as "Genérico: …" and it can be changed or dropped.
+    const listFamily = tripItem ? familyForListItem(tripItem, backed, products) : ''
+    const aiFamily = !fromProduct ? (listFamily || ai?.family || '').trim() : ''
     const generico = (fromProduct || aiFamily || suggested?.label || '').trim()
 
     return {
