@@ -86,6 +86,16 @@ export default defineConfig(({ mode }) => {
                 expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 30 },
               },
             },
+            {
+              // Generic food photos (public/foods): not precached, each is kept the first time it is shown.
+              urlPattern: /\/foods\/[^/]+\.webp$/,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'food-images',
+                expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 90 },
+                cacheableResponse: { statuses: [200] },
+              },
+            },
           ],
         },
       }),

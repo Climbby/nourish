@@ -19,6 +19,7 @@ import {
   sortFamiliesByConsumption,
   type DespensaFamily,
 } from '../utils/despensaFamilies'
+import { foodImageFor } from '../utils/foodImages'
 import { useDisplayPrefs } from '../hooks/useDisplayPrefs'
 import { useGenericoFavorites } from '../hooks/useGenericoFavorites'
 import {
@@ -99,10 +100,13 @@ function DespensaListRow({
 }: DespensaRowProps) {
   const navigate = useNavigate()
   const [imgError, setImgError] = useState(false)
+  const [genericError, setGenericError] = useState(false)
   const analytics = computeDespensaAnalytics(log, item.amount, daysUntilShop)
   const hasPhoto = Boolean(item.product.picture_file_name) && !imgError
   const displayTitle =
     title ?? despensaDisplayName(item.product.name, item.product.description)
+  // No photo of its own: a generic one for the family name ("Leite", "Alface"), else the cart icon.
+  const genericPhoto = hasPhoto || genericError ? null : (foodImageFor(displayTitle) ?? foodImageFor(item.product.name))
   const openProduct = onOpen ?? (() => navigate(`/product/${item.product_id}`))
 
   return (
@@ -119,6 +123,14 @@ function DespensaListRow({
             alt=""
             className="w-12 h-12 rounded-lg object-cover flex-shrink-0 bg-nourish-surface-high"
             onError={() => setImgError(true)}
+          />
+        ) : genericPhoto ? (
+          <img
+            src={genericPhoto}
+            alt=""
+            loading="lazy"
+            className="w-12 h-12 rounded-lg object-cover flex-shrink-0 bg-nourish-surface-high"
+            onError={() => setGenericError(true)}
           />
         ) : (
           <div className="w-12 h-12 rounded-lg bg-nourish-surface-high flex items-center justify-center text-xl flex-shrink-0">
