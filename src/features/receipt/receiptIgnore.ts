@@ -59,6 +59,20 @@ export function isReceiptNameIgnored(
   return list.some((n) => normalizeReceiptName(n) === key)
 }
 
+const DEPOSIT_WORDS = new Set(['deposito', 'volta'])
+
+/**
+ * The bottle deposit line ("VALOR DEPOSITO", the Volta scheme) is never a grocery: it is always ignored,
+ * on every device, without having to untick it once. Whole words only, accents and case ignored, so a
+ * line number in front ("13 VALOR DEPOSITO") doesn't matter. The line stays on the review screen
+ * (unticked) so the lines still add up to the receipt's total; ticking it works as for any line.
+ */
+export function isDepositReceiptLine(name: string): boolean {
+  return normalizeReceiptName(name)
+    .split(' ')
+    .some((word) => DEPOSIT_WORDS.has(word))
+}
+
 export function ignoreReceiptNames(names: string[]): string[] {
   const next = [...loadReceiptIgnoreList()]
   for (const name of names) {

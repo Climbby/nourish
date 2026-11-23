@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ignoreReceiptNames,
+  isDepositReceiptLine,
   isReceiptNameIgnored,
   loadReceiptIgnoreList,
   receiptIgnoreNamesForProducts,
@@ -20,6 +21,20 @@ beforeEach(() => {
     removeItem: (k: string) => {
       store.delete(k)
     },
+  })
+})
+
+describe('isDepositReceiptLine', () => {
+  it('recognises the bottle deposit line, whatever the accents, case or line number', () => {
+    for (const name of ['VALOR DEPOSITO', 'Valor Depósito', '13 VALOR DEPOSITO', 'DEPOSITO VOLTA', 'Volta']) {
+      expect(isDepositReceiptLine(name)).toBe(true)
+    }
+  })
+
+  it('leaves real products alone', () => {
+    for (const name of ['AGUA NASCAUCH6X15', 'LEITE UHT MIMO MG 1', 'REVOLTA CHOCOLATE', 'DEPOSITARIO X']) {
+      expect(isDepositReceiptLine(name)).toBe(false)
+    }
   })
 })
 

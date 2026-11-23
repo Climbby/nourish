@@ -8,7 +8,7 @@ import {
 import { familyForListItem, type TripContext } from './marketyTrip'
 import { MATCH_THRESHOLD, SURE_THRESHOLD, productScore } from './matchProduct'
 import { getAliasProductId } from './receiptAliases'
-import { isReceiptNameIgnored, loadReceiptIgnoreList } from './receiptIgnore'
+import { isDepositReceiptLine, isReceiptNameIgnored, loadReceiptIgnoreList } from './receiptIgnore'
 import type { ReviewLine, ReviewNameOrigin } from './types'
 
 let lineIdCounter = 0
@@ -153,7 +153,7 @@ export function buildReviewLines(
       genericoChoice: aiFamily ? 'generic' : 'pending',
       stockAmount: buyAmount,
       price: receiptLine.lineTotal,
-      included: !isReceiptNameIgnored(receiptLine.name, ignoredNames),
+      included: !isReceiptNameIgnored(receiptLine.name, ignoredNames) && !isDepositReceiptLine(receiptLine.name),
       tripItem,
       listProductIds: backed ? [...backed] : undefined,
       suggestedProductId: choice.suggestedProductId,

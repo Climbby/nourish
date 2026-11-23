@@ -34,6 +34,15 @@ describe('buildReviewLines ignore list', () => {
     expect(rows.find((r) => r.receiptLine.name === 'SACO LIXO 30L')?.included).toBe(false)
     expect(rows.find((r) => r.receiptLine.name === 'LEITE UHT')?.included).toBe(true)
   })
+
+  it('always starts the bottle deposit line (Valor depósito / Volta) unchecked, with an empty ignore list', () => {
+    const rows = buildReviewLines(
+      [line('VALOR DEPOSITO'), line('13 VALOR DEPOSITO'), line('Valor Depósito'), line('DEPOSITO VOLTA'), line('AGUA S/GAS 6X1,5L')],
+      [product(1, 'Pack água')],
+      []
+    )
+    expect(rows.map((r) => r.included)).toEqual([false, false, false, false, true])
+  })
 })
 
 describe('chooseProduct', () => {
