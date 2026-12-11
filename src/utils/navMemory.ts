@@ -1,5 +1,4 @@
 const KEYS = {
-  plan: 'nourish-last-plan',
   meals: 'nourish-last-meals',
   profile: 'nourish-last-profile',
 } as const
@@ -7,7 +6,6 @@ const KEYS = {
 export type NavSection = keyof typeof KEYS
 
 const FALLBACK: Record<NavSection, string> = {
-  plan: '/plan',
   meals: '/meals',
   profile: '/profile',
 }

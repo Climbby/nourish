@@ -5,7 +5,7 @@ import { HelpInfo } from '../components/HelpInfo'
 import { Spinner } from '../components/Spinner'
 import { loadAddMenuPreviews, type AddMenuPreviews } from '../utils/addMenuPreviews'
 
-type AddType = 'completa' | 'ligeira' | 'despensa' | 'receipt'
+type AddType = 'completa' | 'ligeira' | 'receipt'
 
 const OPTIONS: {
   type: AddType
@@ -32,16 +32,9 @@ const OPTIONS: {
     tint: 'bg-amber-950',
   },
   {
-    type: 'despensa',
-    label: 'Despensa',
-    desc: 'Água, leite, pão, cereais…',
-    previewKey: 'despensa',
-    tint: 'bg-sky-950',
-  },
-  {
     type: 'receipt',
     label: 'Talão',
-    desc: 'Ler talão e atualizar stock com preços',
+    desc: 'Ler talão de compras e guardar os preços',
     tint: 'bg-violet-950',
     imageUrl: '/talao.jpg',
   },
@@ -51,8 +44,10 @@ function AddTile({
   label,
   imageUrl,
   tint,
+  wide,
   onClick,
 }: {
+  wide?: boolean
   label: string
   imageUrl?: string
   tint: string
@@ -62,7 +57,7 @@ function AddTile({
     <button
       type="button"
       onClick={onClick}
-      className={`relative w-full h-full rounded-2xl overflow-hidden text-left focus:outline-none focus:ring-2 focus:ring-nourish-primary focus:ring-offset-2 focus:ring-offset-nourish-bg active:scale-[0.98] transition-transform ${tint}`}
+      className={`${wide ? 'col-span-2 ' : ''}relative w-full h-full rounded-2xl overflow-hidden text-left focus:outline-none focus:ring-2 focus:ring-nourish-primary focus:ring-offset-2 focus:ring-offset-nourish-bg active:scale-[0.98] transition-transform ${tint}`}
     >
       {imageUrl && (
         <img
@@ -128,6 +123,7 @@ export function AddMenu() {
               key={type}
               label={label}
               tint={tint}
+              wide={type === 'receipt'}
               imageUrl={imageUrl ?? (previewKey ? previews[previewKey][0] : undefined)}
               onClick={() => go(type)}
             />

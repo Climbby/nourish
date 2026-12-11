@@ -42,7 +42,7 @@ function MicIcon({ className = 'w-5 h-5' }: { className?: string }) {
 interface ShoppingListSheetProps {
   open: boolean
   onClose: () => void
-  /** Called after list changes (e.g. despensa cards refresh badges). */
+  /** Called after list changes (e.g. to refresh the badge count). */
   onListChange?: () => void
 }
 
@@ -284,7 +284,7 @@ export function ShoppingListSheet({ open, onClose, onListChange }: ShoppingListS
 
           {!loading && items.length === 0 && (
             <p className="text-sm text-nourish-text-dim text-center py-8">
-              Nada na lista. Toca no microfone e diz o que precisas, ou usa o ícone de lista na despensa.
+              Nada na lista. Toca no microfone e diz o que precisas.
             </p>
           )}
 

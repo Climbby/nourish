@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Nourish** — a mobile-first meal tracker PWA built on top of Grocy as its backend/database. The custom UI handles meal browsing, pantry (Despensa) tracking, recipe display, meal logging, and creation while Grocy handles all persistence via REST API.
+**Nourish** — a mobile-first meal tracker PWA built on top of Grocy as its backend/database. The custom UI handles meal browsing, receipt scanning, recipe display, meal logging, and creation while Grocy handles all persistence via REST API.
 
-**Shopping lives in Markety** (`~/projects/markety`, same CT117): the shopping list, supermarket arrival push, and (being moved over) visits, trip/fuel costs, supermarket management, receipts and prices. Don't build new shopping features here. Nourish keeps *writing* to Grocy's `shopping_list` (low stock, weekly plan); Markety shows it. See `~/projects/markety/DESIGN.md` for what moves when.
+**Shopping lives in Markety** (`~/projects/markety`, same CT117): the shopping list, supermarket arrival push, and (being moved over) visits, trip/fuel costs, supermarket management, receipts and prices. Don't build new shopping features here. Nourish keeps *writing* to Grocy's `shopping_list` (the Compras button on the meals page); Markety shows it. The weekly planner and the Despensa tab were removed in Dec 2026. See `~/projects/markety/DESIGN.md` for what moves when.
 
 ## Commands
 
@@ -24,7 +24,7 @@ Copy `.env.example` to `.env` and fill in `GROCY_API_KEY`, `GROCY_HOST`, and Gro
 
 ### Stack
 - **React 18 + TypeScript** via Vite 5
-- **React Router v6** — routes: `/`, `/add`, `/meal/:id`, `/meal/:id/edit`, `/favourites`, `/history`, `/add-product`
+- **React Router v6** — routes (unknown paths redirect to `/meals`): `/`, `/add`, `/meal/:id`, `/meal/:id/edit`, `/favourites`, `/history`, `/add-product`
 - **Tailwind CSS 3** — mobile-first, single-column container capped at `max-w-sm`
 - **vite-plugin-pwa** — offline shell + image caching
 - **Grocy** — sole backend; all data lives there (host configured via `GROCY_HOST`)

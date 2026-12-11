@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom'
 import { Home } from './pages/Home'
 import { AddMeal } from './pages/AddMeal'
 import { AddMenu } from './pages/AddMenu'
@@ -6,7 +6,6 @@ import { MealDetail } from './pages/MealDetail'
 import { EditMeal } from './pages/EditMeal'
 import { Favourites } from './pages/Favourites'
 import { History } from './pages/History'
-import { WeeklyPlan } from './pages/WeeklyPlan'
 import { Profile } from './pages/Profile'
 import { AddProduct } from './pages/AddProduct'
 import { ProductDetail } from './pages/ProductDetail'
@@ -30,11 +29,12 @@ export default function App() {
             <Route path="/meal/:id/edit" element={<EditMeal />} />
             <Route path="/favourites" element={<Favourites />} />
             <Route path="/history" element={<History />} />
-            <Route path="/plan" element={<WeeklyPlan />} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/add-product" element={<AddProduct />} />
             <Route path="/product/:id" element={<ProductDetail />} />
             <Route path="/receipt" element={<ReceiptScanPage />} />
+            {/* Old bookmarks and PWA state (e.g. /plan) land on the meals list. */}
+            <Route path="*" element={<Navigate to="/meals" replace />} />
           </Routes>
         </ProfileGate>
       </div>

@@ -10,8 +10,6 @@ import {
   familyKey,
   getGenericoFromDesc,
 } from './despensaAnalytics'
-import { groupDespensaFamilies } from './despensaFamilies'
-import type { StockItem } from '../types/grocy'
 
 describe('Generico description', () => {
   it('stores and reads [Generico]', () => {
@@ -56,45 +54,5 @@ describe('genericoSuggestions', () => {
 
   it('filters autocomplete', () => {
     expect(filterGenericoSuggestions('cog', ['Cogumelos', 'Atum', 'Leite'])).toEqual(['Cogumelos'])
-  })
-})
-
-describe('groupDespensaFamilies', () => {
-  function stock(id: number, name: string, desc: string | null, amount = 1): StockItem {
-    return {
-      product_id: id,
-      amount,
-      amount_aggregated: amount,
-      amount_opened: 0,
-      amount_opened_aggregated: 0,
-      is_aggregated_amount: false,
-      best_before_date: null,
-      value: 0,
-      product: {
-        id,
-        name,
-        description: desc,
-        product_group_id: 1,
-        location_id: 1,
-        qu_id_purchase: 1,
-        qu_id_stock: 1,
-        picture_file_name: null,
-        calories: null,
-        active: 1,
-      },
-    } as StockItem
-  }
-
-  it('groups variants by Generico', () => {
-    const g = buildDespensaDescription(1, 1, { generico: 'Cogumelos' })
-    const families = groupDespensaFamilies([
-      stock(1, 'Cogumelos Continente', g),
-      stock(2, 'Cogumelos Auchan', g),
-      stock(3, 'Leite', null),
-    ])
-    expect(families).toHaveLength(2)
-    const mushrooms = families.find((f) => f.title === 'Cogumelos')!
-    expect(mushrooms.variants).toHaveLength(2)
-    expect(mushrooms.totalAmount).toBe(2)
   })
 })

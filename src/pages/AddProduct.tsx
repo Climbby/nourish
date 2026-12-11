@@ -78,7 +78,7 @@ export function AddProduct() {
         await grocy.updateProduct(result.created_object_id, { picture_file_name: filename })
       }
 
-      navigate('/meals?filter=despensa', {
+      navigate('/meals', {
         replace: true,
         state: {
           feedback: {

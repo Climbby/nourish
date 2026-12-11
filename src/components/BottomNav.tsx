@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import { getLastNavPath } from '../utils/navMemory'
 
-/** Fork · plate · knife — same motif as “Restaurante” on Planear */
+/** Fork · plate · knife */
 function DiningIcon() {
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" className="w-6 h-6" aria-hidden>
@@ -31,15 +31,6 @@ function UserIcon() {
   )
 }
 
-function CalendarIcon() {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-6 h-6">
-      <rect x="3" y="4" width="18" height="18" rx="2" />
-      <path strokeLinecap="round" d="M16 2v4M8 2v4M3 10h18" />
-    </svg>
-  )
-}
-
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   `flex-1 flex flex-col items-center justify-center py-2 gap-0.5 text-[10px] font-medium transition-colors min-h-[56px] focus:outline-none focus:ring-2 focus:ring-inset focus:ring-nourish-primary ${
     isActive ? 'text-nourish-primary' : 'text-nourish-text-dim'
@@ -51,10 +42,6 @@ export function BottomNav() {
       className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-sm bg-nourish-surface border-t border-nourish-border flex z-40"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
-      <NavLink to={getLastNavPath('plan')} className={linkClass}>
-        <CalendarIcon />
-        Planear
-      </NavLink>
       <NavLink to={getLastNavPath('meals')} className={linkClass}>
         <DiningIcon />
         Refeições

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SlotPart } from '../hooks/usePlannedMeals'
+import type { SlotPart } from './mealSlot'
 import type { Recipe } from '../types/grocy'
 
 const logMeal = vi.fn()

@@ -1,5 +1,5 @@
 import { grocy } from '../api/grocy'
-import { todayIsoDate, type SlotPart } from '../hooks/usePlannedMeals'
+import { todayIsoDate, type SlotPart } from './mealSlot'
 import type { Recipe } from '../types/grocy'
 import { splayMealAccess } from './mealAccess'
 import { decrementPortions } from './buildDescription'

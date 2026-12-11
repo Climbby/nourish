@@ -5,26 +5,23 @@ import { useProfileScopedKey } from './useProfileScopedKey'
 
 const LEGACY_KEY = 'nourish-display-prefs'
 
-export type DefaultTab = 'meals' | 'plan'
 export type MealListView = 'cards' | 'list'
 
 export interface DisplayPrefs {
   showMealPortions: boolean
   mealSort: MealSortMode
-  defaultTab: DefaultTab
   mealListView: MealListView
   /** When true, hide € on browsing UI and the eat-out meal form price field. */
   hidePrices: boolean
   /** When true, hide macros/kcal bars even if profile/objectivos are on. */
   hideNutrition: boolean
-  /** When true, hide Despensa products and Completa/Ligeira meals with no photo. */
+  /** When true, hide meals (and products) with no photo. */
   hideProductsWithoutImage: boolean
 }
 
 export const DEFAULT_DISPLAY_PREFS: DisplayPrefs = {
   showMealPortions: true,
   mealSort: DEFAULT_MEAL_SORT,
-  defaultTab: 'plan',
   mealListView: 'cards',
   hidePrices: false,
   hideNutrition: false,
@@ -36,9 +33,6 @@ function load(key: string): DisplayPrefs {
     const raw = localStorage.getItem(key)
     if (!raw) return { ...DEFAULT_DISPLAY_PREFS }
     const merged = { ...DEFAULT_DISPLAY_PREFS, ...JSON.parse(raw) } as DisplayPrefs
-    if (merged.defaultTab !== 'meals' && merged.defaultTab !== 'plan') {
-      merged.defaultTab = DEFAULT_DISPLAY_PREFS.defaultTab
-    }
     if (merged.mealListView !== 'cards' && merged.mealListView !== 'list') {
       merged.mealListView = DEFAULT_DISPLAY_PREFS.mealListView
     }

@@ -1,4 +1,4 @@
-import type { MealSlot } from '../hooks/usePlannedMeals'
+import type { MealSlot } from './mealSlot'
 
 export interface MealLogAttribution {
   /** One or more household profile ids (order = first claim, then co-owners). */

@@ -1258,8 +1258,8 @@ export function ReceiptScanPage() {
 
             {!visitEnteredAt && !visitMatchBusy && !autoVisit && (
               <p className="text-xs text-nourish-text-dim leading-snug rounded-xl border border-nourish-border bg-nourish-surface px-3 py-2">
-                Sem ida no historial — os preços gravam-se na mesma no catálogo por loja. O stock na
-                Despensa também tenta actualizar-se.
+                Sem ida no historial — os preços gravam-se na mesma no catálogo por loja. O stock
+                também tenta actualizar-se.
               </p>
             )}
 
@@ -1669,21 +1669,12 @@ export function ReceiptScanPage() {
                 )}
               </div>
             )}
-            {visitEnteredAt && (
-              <button
-                type="button"
-                onClick={() => navigate('/history?tab=supermarket')}
-                className="w-full py-3.5 rounded-xl font-semibold text-nourish-text bg-nourish-surface-high border border-nourish-border"
-              >
-                Voltar ao historial
-              </button>
-            )}
             <button
               type="button"
-              onClick={() => navigate('/meals?filter=despensa')}
+              onClick={() => navigate('/history?tab=supermarket')}
               className="w-full py-3.5 rounded-xl font-semibold text-nourish-on-primary bg-nourish-primary"
             >
-              Ver Despensa
+              Ver historial
             </button>
             <button
               type="button"

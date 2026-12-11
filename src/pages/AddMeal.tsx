@@ -115,7 +115,7 @@ export function AddMeal() {
     if (typeParam === 'completa') return 'Completa'
     if (typeParam === 'ligeira') return 'Ligeira'
     // Parts of a meal — a soup earns the full form; the rest usually come from
-    // the Despensa shortcut in the plan, but the form stays open to them.
+    // a single product, but the form stays open to them.
     if (isPartRole(typeParam)) return CATEGORY_FOR_ROLE[typeParam]
     return ''
   })
@@ -441,7 +441,7 @@ export function AddMeal() {
           const filename = await grocy.uploadProductPicture(photoFile, result.created_object_id)
           await grocy.updateProduct(result.created_object_id, { picture_file_name: filename })
         }
-        navigate('/meals?filter=despensa', {
+        navigate('/meals', {
           replace: true,
           state: {
             feedback: {

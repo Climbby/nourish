@@ -810,7 +810,7 @@ export function Profile() {
                       </span>
                     </div>
                     <p className="text-xs text-nourish-text-dim leading-snug mt-0.5">
-                      Opcional · melhora recomendações no Planear e no Resumo
+                      Opcional · melhora recomendações no Resumo
                     </p>
                   </button>
                   <IosToggle
@@ -987,7 +987,7 @@ export function Profile() {
                       </span>
                     </div>
                     <p className="text-xs text-nourish-text-dim leading-snug mt-0.5">
-                      Opcional · metas diárias para o plano e progresso
+                      Opcional · metas diárias e progresso
                     </p>
                   </button>
                   <IosToggle
@@ -1406,13 +1406,13 @@ export function Profile() {
                     className="flex-1 min-w-0 text-left focus:outline-none"
                   >
                     <p className="text-sm font-medium text-nourish-text">
-                      Ocultar Produtos sem Imagem
+                      Ocultar Refeições sem Imagem
                     </p>
                   </button>
                   <IosToggle
                     checked={prefs.hideProductsWithoutImage}
                     onChange={(next) => updatePref('hideProductsWithoutImage', next)}
-                    label="Ocultar Produtos sem Imagem"
+                    label="Ocultar Refeições sem Imagem"
                   />
                 </div>
                 <div className="flex items-center justify-between gap-3 p-4">
@@ -1426,20 +1426,6 @@ export function Profile() {
                     options={[
                       { key: 'cards', label: 'Grelha' },
                       { key: 'list', label: 'Compacta' },
-                    ]}
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-3 p-4">
-                  <p className="text-sm font-medium text-nourish-text flex-shrink-0">
-                    Ecrã inicial
-                  </p>
-                  <SegmentedControl
-                    ariaLabel="Ecrã inicial"
-                    value={prefs.defaultTab}
-                    onChange={(next) => updatePref('defaultTab', next)}
-                    options={[
-                      { key: 'plan', label: 'Planear' },
-                      { key: 'meals', label: 'Refeições' },
                     ]}
                   />
                 </div>

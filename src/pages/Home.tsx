@@ -8,11 +8,10 @@ import { ConnectionError } from '../components/ConnectionError'
 import { Spinner } from '../components/Spinner'
 import { BottomNav } from '../components/BottomNav'
 import { HistoryButton } from '../components/HistoryButton'
-import { ShoppingListButton } from '../components/ShoppingListSheet'
+import { ShoppingListButton, ShoppingListSheet } from '../components/ShoppingListSheet'
 import { useDisplayPrefs } from '../hooks/useDisplayPrefs'
 import { useFavourites } from '../hooks/useFavourites'
 import { useMealAccessOrder } from '../hooks/useMealAccessOrder'
-import { todayIsoDate, slotHasMeal, slotPrato, usePlannedMeals } from '../hooks/usePlannedMeals'
 import { parseDescription } from '../utils/parseDescription'
 import {
   MEAL_ORIGINS,
@@ -33,19 +32,15 @@ import {
   type MealSortMode,
 } from '../utils/mealSort'
 import { asCoords, fetchHomeCoords, type HomeCoords } from '../utils/homeCoords'
-import { currentMealSlot, logMealConsumption } from '../utils/logMealConsumption'
-import { SLOT_LABEL } from '../utils/weekPlanSlots'
 import type { NavigationFeedback, NavigationFeedbackState } from '../utils/navigationFeedback'
 import { rememberNavPath } from '../utils/navMemory'
-import { DespensaSection } from './Despensa'
 
-type Filter = 'completa' | 'ligeira' | 'despensa'
+type Filter = 'completa' | 'ligeira'
 type OriginFilter = 'all' | MealOrigin
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'completa', label: 'Completa' },
   { key: 'ligeira', label: 'Ligeira' },
-  { key: 'despensa', label: 'Despensa' },
 ]
 
 const ORIGIN_FILTERS: { key: OriginFilter; label: string }[] = [
@@ -54,8 +49,7 @@ const ORIGIN_FILTERS: { key: OriginFilter; label: string }[] = [
 ]
 
 function parseFilter(raw: string | null): Filter {
-  if (raw === 'ligeira' || raw === 'despensa') return raw
-  return 'completa'
+  return raw === 'ligeira' ? 'ligeira' : 'completa'
 }
 
 function parseOriginFilter(raw: string | null): OriginFilter {
@@ -127,15 +121,10 @@ export function Home() {
   const { favourites } = useFavourites()
   const { prefs, updatePref } = useDisplayPrefs()
   const { order: mealAccessOrder } = useMealAccessOrder()
-  const { getSlot } = usePlannedMeals()
   const [recipes, setRecipes] = useState<Recipe[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [plannedLogging, setPlannedLogging] = useState(false)
-  const [plannedLogged, setPlannedLogged] = useState(false)
-  const [plannedLogError, setPlannedLogError] = useState(false)
-  const [loggedTodayIds, setLoggedTodayIds] = useState<Set<number>>(new Set())
   const [searchParams, setSearchParams] = useSearchParams()
   const activeFilter = parseFilter(searchParams.get('filter'))
   const setActiveFilter = (f: Filter) => {
@@ -242,10 +231,6 @@ export function Home() {
     refreshShoppingListCount()
   }, [refreshShoppingListCount])
 
-  useEffect(() => {
-    if (activeFilter !== 'despensa') setShowShoppingList(false)
-  }, [activeFilter])
-
   const retryLoadRecipes = useCallback(() => {
     setLoading(true)
     setError(null)
@@ -260,23 +245,6 @@ export function Home() {
   }, [retryLoadRecipes])
 
   useEffect(() => {
-    let mounted = true
-    const today = todayIsoDate()
-    grocy.getMealPlan()
-      .then((entries) => {
-        if (!mounted) return
-        const ids = new Set(
-          entries.filter((e) => e.day === today).map((e) => e.recipe_id)
-        )
-        setLoggedTodayIds(ids)
-      })
-      .catch(() => {
-        /* strip still works without this */
-      })
-    return () => { mounted = false }
-  }, [])
-
-  useEffect(() => {
     const nextFeedback = (location.state as NavigationFeedbackState | null)?.feedback
     if (!nextFeedback) return
 
@@ -287,38 +255,10 @@ export function Home() {
     return () => window.clearTimeout(timeout)
   }, [location.pathname, location.search, location.state, navigate])
 
-  const plannedSlotKey = currentMealSlot()
-  const plannedSlot = getSlot(todayIsoDate(), plannedSlotKey)
-  const plannedRecipe = useMemo(() => {
-    if (!slotHasMeal(plannedSlot)) return null
-    const pratoId = slotPrato(plannedSlot)
-    return recipes.find((r) => r.id === pratoId) ?? null
-  }, [plannedSlot, recipes])
-
   function handleRecipeLogged(recipeId: number, description: string) {
     setRecipes((prev) =>
       prev.map((r) => (r.id === recipeId ? { ...r, description } : r))
     )
-    setLoggedTodayIds((prev) => new Set(prev).add(recipeId))
-  }
-
-  async function handlePlannedLog() {
-    if (!plannedRecipe || plannedLogging || plannedLogged) return
-    setPlannedLogging(true)
-    setPlannedLogError(false)
-    try {
-      const { description } = await logMealConsumption(
-        plannedRecipe.id,
-        plannedRecipe.description ?? ''
-      )
-      handleRecipeLogged(plannedRecipe.id, description)
-      setPlannedLogged(true)
-    } catch {
-      setPlannedLogError(true)
-      setTimeout(() => setPlannedLogError(false), 2500)
-    } finally {
-      setPlannedLogging(false)
-    }
   }
 
   const legacyPhotoCount = recipes.filter(
@@ -348,8 +288,6 @@ export function Home() {
     return map
   }, [recipes])
 
-  const isDespensa = activeFilter === 'despensa'
-
   const filtered = useMemo(() => {
     const list = recipes.filter((r) => {
       const parsed = parsedById.get(r.id)!
@@ -359,14 +297,8 @@ export function Home() {
       if (activeFilter === 'ligeira' && parsed.category !== 'Ligeira') return false
       if (originFilter !== 'all' && resolveMealOrigin(parsed.origin) !== originFilter) return false
       if (!mealMatchesVerificationFilters(parsed, verificationFilters)) return false
-      if (
-        (prefs.hideProductsWithoutImage || withImageOnly) &&
-        (activeFilter === 'completa' || activeFilter === 'ligeira') &&
-        !r.picture_file_name
-      ) {
-        return false
-      }
-      return activeFilter === 'completa' || activeFilter === 'ligeira'
+      if ((prefs.hideProductsWithoutImage || withImageOnly) && !r.picture_file_name) return false
+      return true
     })
     return sortRecipes(list, parsedById, effectiveSort, mealAccessOrder, asCoords(homeCoords))
   }, [
@@ -395,10 +327,11 @@ export function Home() {
           <div className="flex-1 min-w-0">
             <h1 className="text-2xl font-bold text-nourish-text leading-none">Nourish</h1>
           </div>
-          <HistoryButton
-            to={isDespensa ? '/history?tab=supermarket' : '/history'}
-            label={isDespensa ? 'Historial de supermercado' : 'Historial'}
+          <ShoppingListButton
+            count={shoppingListCount}
+            onClick={() => setShowShoppingList(true)}
           />
+          <HistoryButton />
         </div>
 
         {feedback && (
@@ -421,7 +354,7 @@ export function Home() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={isDespensa ? 'Pesquisar produtos...' : 'Pesquisar refeições...'}
+            placeholder="Pesquisar refeições..."
             className="w-full bg-nourish-surface-high border border-nourish-border rounded-xl pl-9 pr-9 py-2.5 text-sm text-nourish-text placeholder-nourish-text-dim focus:outline-none focus:ring-2 focus:ring-nourish-primary focus:border-transparent"
           />
           {query && (
@@ -448,153 +381,141 @@ export function Home() {
             ))}
           </div>
           <div className="flex items-center gap-1.5 flex-shrink-0">
-            {!isDespensa && (
-              <>
-              <div className="relative" ref={sortRef}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowSortMenu((v) => !v)
-                    setShowVerificationFilters(false)
-                  }}
-                  className={`p-2 rounded-lg border transition-colors focus:outline-none focus:ring-2 focus:ring-nourish-primary ${
-                    showSortMenu
-                      ? 'bg-nourish-primary/15 border-nourish-primary/40 text-nourish-primary'
-                      : 'bg-nourish-surface-high border-nourish-border text-nourish-text-dim'
-                  }`}
-                  aria-label="Ordenar refeições"
-                  aria-expanded={showSortMenu}
-                >
-                  <SortIcon />
-                </button>
-                {showSortMenu && (
-                  <div className="absolute right-0 top-full mt-2 z-20 w-48 rounded-xl border border-nourish-border bg-nourish-surface shadow-lg p-2 space-y-0.5">
-                    <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-nourish-text-dim">
-                      Ordenar
-                    </p>
-                    {sortOptions.map(({ key, label }) => (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => {
-                          updatePref('mealSort', key)
-                          setShowSortMenu(false)
-                        }}
-                        className={`w-full text-left px-2 py-2 rounded-lg text-sm transition-colors focus:outline-none ${
-                          effectiveSort === key
-                            ? 'bg-nourish-primary/15 text-nourish-primary font-semibold'
-                            : 'text-nourish-text active:bg-nourish-surface-high'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="relative" ref={filterRef}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowVerificationFilters((v) => !v)
-                    setShowSortMenu(false)
-                  }}
-                  className={`p-2 rounded-lg border transition-colors focus:outline-none focus:ring-2 focus:ring-nourish-primary ${
-                    showVerificationFilters || mealsFiltersActive
-                      ? 'bg-nourish-primary/15 border-nourish-primary/40 text-nourish-primary'
-                      : 'bg-nourish-surface-high border-nourish-border text-nourish-text-dim'
-                  }`}
-                  aria-label="Filtros"
-                  aria-expanded={showVerificationFilters}
-                >
-                  <FilterIcon />
-                </button>
-                {showVerificationFilters && (
-                  <div className="absolute right-0 top-full mt-2 z-20 w-52 rounded-xl border border-nourish-border bg-nourish-surface shadow-lg p-2 space-y-1">
-                    <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-nourish-text-dim">
-                      Filtros
-                    </p>
-                    <label className="flex items-center gap-2.5 px-2 py-2 rounded-lg text-sm text-nourish-text cursor-pointer active:bg-nourish-surface-high">
+            <div className="relative" ref={sortRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSortMenu((v) => !v)
+                  setShowVerificationFilters(false)
+                }}
+                className={`p-2 rounded-lg border transition-colors focus:outline-none focus:ring-2 focus:ring-nourish-primary ${
+                  showSortMenu
+                    ? 'bg-nourish-primary/15 border-nourish-primary/40 text-nourish-primary'
+                    : 'bg-nourish-surface-high border-nourish-border text-nourish-text-dim'
+                }`}
+                aria-label="Ordenar refeições"
+                aria-expanded={showSortMenu}
+              >
+                <SortIcon />
+              </button>
+              {showSortMenu && (
+                <div className="absolute right-0 top-full mt-2 z-20 w-48 rounded-xl border border-nourish-border bg-nourish-surface shadow-lg p-2 space-y-0.5">
+                  <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-nourish-text-dim">
+                    Ordenar
+                  </p>
+                  {sortOptions.map(({ key, label }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        updatePref('mealSort', key)
+                        setShowSortMenu(false)
+                      }}
+                      className={`w-full text-left px-2 py-2 rounded-lg text-sm transition-colors focus:outline-none ${
+                        effectiveSort === key
+                          ? 'bg-nourish-primary/15 text-nourish-primary font-semibold'
+                          : 'text-nourish-text active:bg-nourish-surface-high'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="relative" ref={filterRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowVerificationFilters((v) => !v)
+                  setShowSortMenu(false)
+                }}
+                className={`p-2 rounded-lg border transition-colors focus:outline-none focus:ring-2 focus:ring-nourish-primary ${
+                  showVerificationFilters || mealsFiltersActive
+                    ? 'bg-nourish-primary/15 border-nourish-primary/40 text-nourish-primary'
+                    : 'bg-nourish-surface-high border-nourish-border text-nourish-text-dim'
+                }`}
+                aria-label="Filtros"
+                aria-expanded={showVerificationFilters}
+              >
+                <FilterIcon />
+              </button>
+              {showVerificationFilters && (
+                <div className="absolute right-0 top-full mt-2 z-20 w-52 rounded-xl border border-nourish-border bg-nourish-surface shadow-lg p-2 space-y-1">
+                  <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-nourish-text-dim">
+                    Filtros
+                  </p>
+                  <label className="flex items-center gap-2.5 px-2 py-2 rounded-lg text-sm text-nourish-text cursor-pointer active:bg-nourish-surface-high">
+                    <Checkbox
+                      checked={favouritesOnly}
+                      onChange={setFavouritesOnly}
+                      label="Favoritos"
+                    />
+                    <HeartIcon filled={favouritesOnly} />
+                    Favoritos
+                  </label>
+                  <label className="flex items-center gap-2.5 px-2 py-2 rounded-lg text-sm text-nourish-text cursor-pointer active:bg-nourish-surface-high">
+                    <Checkbox
+                      checked={withImageOnly}
+                      onChange={setWithImageOnly}
+                      label="Com imagem"
+                    />
+                    Com imagem
+                  </label>
+                  <p className="px-2 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-nourish-text-dim">
+                    Verificação
+                  </p>
+                  {VERIFICATION_FILTERS.map(({ key, label }) => (
+                    <label
+                      key={key}
+                      className="flex items-center gap-2.5 px-2 py-2 rounded-lg text-sm text-nourish-text cursor-pointer active:bg-nourish-surface-high"
+                    >
                       <Checkbox
-                        checked={favouritesOnly}
-                        onChange={setFavouritesOnly}
-                        label="Favoritos"
+                        checked={verificationFilters.has(key)}
+                        onChange={() => toggleVerificationFilter(key)}
+                        label={label}
                       />
-                      <HeartIcon filled={favouritesOnly} />
-                      Favoritos
+                      {label}
                     </label>
-                    <label className="flex items-center gap-2.5 px-2 py-2 rounded-lg text-sm text-nourish-text cursor-pointer active:bg-nourish-surface-high">
-                      <Checkbox
-                        checked={withImageOnly}
-                        onChange={setWithImageOnly}
-                        label="Com imagem"
-                      />
-                      Com imagem
-                    </label>
-                    <p className="px-2 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-nourish-text-dim">
-                      Verificação
-                    </p>
-                    {VERIFICATION_FILTERS.map(({ key, label }) => (
-                      <label
-                        key={key}
-                        className="flex items-center gap-2.5 px-2 py-2 rounded-lg text-sm text-nourish-text cursor-pointer active:bg-nourish-surface-high"
-                      >
-                        <Checkbox
-                          checked={verificationFilters.has(key)}
-                          onChange={() => toggleVerificationFilter(key)}
-                          label={label}
-                        />
-                        {label}
-                      </label>
-                    ))}
-                    {mealsFiltersActive && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVerificationFilters(new Set())
-                          setFavouritesOnly(false)
-                          setWithImageOnly(false)
-                        }}
-                        className="w-full px-2 py-1.5 text-xs text-nourish-text-dim underline"
-                      >
-                        Limpar filtros
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-              </>
-            )}
-            {isDespensa && (
-              <ShoppingListButton
-                count={shoppingListCount}
-                onClick={() => setShowShoppingList(true)}
-              />
-            )}
+                  ))}
+                  {mealsFiltersActive && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVerificationFilters(new Set())
+                        setFavouritesOnly(false)
+                        setWithImageOnly(false)
+                      }}
+                      className="w-full px-2 py-1.5 text-xs text-nourish-text-dim underline"
+                    >
+                      Limpar filtros
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        {!isDespensa && (
-          <div className="flex gap-2 overflow-x-auto mt-2 pb-0.5" style={{ scrollbarWidth: 'none' }}>
-            {ORIGIN_FILTERS.map(({ key, label }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setOriginFilter(key)}
-                className={`flex-shrink-0 px-3 py-1 rounded-full text-xs font-semibold transition-colors focus:outline-none ${
-                  originFilter === key
-                    ? 'bg-nourish-primary/20 text-nourish-primary border border-nourish-primary/40'
-                    : 'bg-nourish-surface text-nourish-text-dim border border-nourish-border'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="flex gap-2 overflow-x-auto mt-2 pb-0.5" style={{ scrollbarWidth: 'none' }}>
+          {ORIGIN_FILTERS.map(({ key, label }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setOriginFilter(key)}
+              className={`flex-shrink-0 px-3 py-1 rounded-full text-xs font-semibold transition-colors focus:outline-none ${
+                originFilter === key
+                  ? 'bg-nourish-primary/20 text-nourish-primary border border-nourish-primary/40'
+                  : 'bg-nourish-surface text-nourish-text-dim border border-nourish-border'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </header>
 
-      {!isDespensa && !loading && legacyPhotoCount > 0 && (
+      {!loading && legacyPhotoCount > 0 && (
         <div className="mx-4 mt-3 flex items-center justify-between gap-3 bg-nourish-surface border border-nourish-border rounded-xl px-4 py-3">
           <p className="text-xs text-nourish-text-dim leading-snug">
             {migrating && migrateProgress
@@ -610,60 +531,13 @@ export function Home() {
       )}
 
       <main className="p-4" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 80px)' }}>
-        {isDespensa && (
-          <DespensaSection
-            query={query}
-            shoppingListOpen={showShoppingList}
-            onShoppingListOpenChange={setShowShoppingList}
-            onShoppingListCountChange={setShoppingListCount}
-          />
-        )}
+        {loading && <Spinner />}
 
-        {!isDespensa && loading && <Spinner />}
-
-        {!isDespensa && error && (
+        {error && (
           <ConnectionError message={`Erro ao carregar refeições: ${error}`} onRetry={retryLoadRecipes} />
         )}
 
-        {!isDespensa &&
-          !loading &&
-          plannedRecipe &&
-          !plannedLogged &&
-          !loggedTodayIds.has(plannedRecipe.id) && (
-          <div className="mb-4 flex items-center gap-3 bg-nourish-surface border border-nourish-border rounded-2xl p-3">
-            <button
-              type="button"
-              onClick={() => navigate(`/meal/${plannedRecipe.id}`)}
-              className="flex items-center gap-3 min-w-0 flex-1 text-left focus:outline-none"
-            >
-              {plannedRecipe.picture_file_name ? (
-                <img
-                  src={grocy.pictureUrl(plannedRecipe.picture_file_name)}
-                  alt=""
-                  className="w-14 h-14 rounded-xl object-cover flex-shrink-0 bg-nourish-surface-high"
-                />
-              ) : (
-                <div className="w-14 h-14 rounded-xl bg-nourish-surface-high flex-shrink-0" />
-              )}
-              <div className="min-w-0">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-nourish-text-dim">
-                  {SLOT_LABEL[plannedSlotKey]} planeado
-                </p>
-                <p className="text-sm font-semibold text-nourish-text truncate">{plannedRecipe.name}</p>
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={handlePlannedLog}
-              disabled={plannedLogging}
-              className="flex-shrink-0 px-3 py-2 rounded-xl bg-nourish-primary text-nourish-on-primary text-xs font-semibold active:opacity-90 disabled:opacity-70 focus:outline-none"
-            >
-              {plannedLogging ? '…' : plannedLogError ? 'Erro' : 'Registar'}
-            </button>
-          </div>
-        )}
-
-        {!isDespensa && !loading && !error && recipes.length === 0 && (
+        {!loading && !error && recipes.length === 0 && (
           <div className="text-center py-16">
             <div className="text-5xl mb-3">🍽️</div>
             <p className="font-medium text-nourish-text-dim">Sem refeições ainda</p>
@@ -671,7 +545,7 @@ export function Home() {
           </div>
         )}
 
-        {!isDespensa && !loading && !error && recipes.length > 0 && filtered.length === 0 && (
+        {!loading && !error && recipes.length > 0 && filtered.length === 0 && (
           <div className="text-center py-16">
             <div className="text-5xl mb-3">🔍</div>
             <p className="font-medium text-nourish-text-dim">Sem resultados</p>
@@ -679,7 +553,7 @@ export function Home() {
           </div>
         )}
 
-        {!isDespensa && !loading && filtered.length > 0 && (
+        {!loading && filtered.length > 0 && (
           <MealBrowseList
             recipes={filtered}
             view={prefs.mealListView}
@@ -688,6 +562,12 @@ export function Home() {
           />
         )}
       </main>
+
+      <ShoppingListSheet
+        open={showShoppingList}
+        onClose={() => setShowShoppingList(false)}
+        onListChange={refreshShoppingListCount}
+      />
 
       <BottomNav />
     </div>

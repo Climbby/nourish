@@ -419,7 +419,7 @@ export function ProductDetail() {
       if (siblingId != null) {
         navigate(`/product/${siblingId}`, { replace: true })
       } else {
-        navigate('/meals?filter=despensa', { replace: true })
+        navigate('/meals', { replace: true })
       }
     } catch {
       setConfirmRemove(false)
