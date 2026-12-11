@@ -1,3 +1,4 @@
+import { isActiveProduct } from '../features/receipt/receiptProducts'
 import { useCallback, useEffect, useState } from 'react'
 import { extractShoppingNamesFromTranscript } from '../api/ai'
 import { grocy } from '../api/grocy'
@@ -92,7 +93,7 @@ export function ShoppingListSheet({ open, onClose, onListChange }: ShoppingListS
     try {
       const [sl, prods] = await Promise.all([grocy.getShoppingList(), grocy.getProducts()])
       setItems(sl.filter((i) => !i.done))
-      setProductList(prods)
+      setProductList(prods.filter(isActiveProduct))
       setProducts(new Map(prods.map((p) => [p.id, p])))
     } finally {
       setLoading(false)
@@ -126,7 +127,9 @@ export function ShoppingListSheet({ open, onClose, onListChange }: ShoppingListS
 
         const [sl, catalog] = await Promise.all([
           grocy.getShoppingList(),
-          productList.length > 0 ? Promise.resolve(productList) : grocy.getProducts(),
+          productList.length > 0
+            ? Promise.resolve(productList)
+            : grocy.getProducts().then((all) => all.filter(isActiveProduct)),
         ])
         const classified = classifyHeardShoppingNames(names, catalog, {
           dismissedKeys,

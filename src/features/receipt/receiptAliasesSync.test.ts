@@ -82,6 +82,43 @@ describe('syncAliasesWithServer', () => {
   })
 })
 
+describe('retired pairings coming back from the server', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem('nourish-alias-purge-2026-11-19b', '1') // phones that ran the old one-off purge
+  })
+
+  it('are never merged in, and the server is told to forget them every time', async () => {
+    localStorage.setItem('nourish-receipt-aliases', JSON.stringify({ 'agua nascauch6x15': 24 }))
+    localStorage.setItem('nourish-receipt-aliases-synced', JSON.stringify(['agua nascauch6x15']))
+    const s = statefulServer({ 'agua nascauch6x15': 24, 'veetabix 430g': 22, 'pao da avo': 25 })
+    const ids = new Set([22, 24, 25])
+
+    await syncAliasesWithServer(ids, s.fetchFn)
+    expect(getAllAliases()).toEqual({ 'pao da avo': 25 })
+    expect(s.server).toEqual({ 'pao da avo': 25 })
+
+    s.server['agua nascauch6x15'] = 24 // an old copy of the app sends it back
+    await syncAliasesWithServer(ids, s.fetchFn)
+    expect(getAliasProductId('agua nascauch6x15')).toBeNull()
+    expect(s.server).toEqual({ 'pao da avo': 25 })
+  })
+
+  it('the same name paired with another product is kept', async () => {
+    const s = statefulServer({ 'agua nascauch6x15': 40 })
+    await syncAliasesWithServer(new Set([40]), s.fetchFn)
+    expect(getAliasProductId('agua nascauch6x15')).toBe(40)
+    expect(s.server).toEqual({ 'agua nascauch6x15': 40 })
+  })
+
+  it('a good local pairing replaces a retired one on the server', async () => {
+    setAlias('agua nascauch6x15', 40)
+    const s = statefulServer({ 'agua nascauch6x15': 24 })
+    await syncAliasesWithServer(new Set([24, 40]), s.fetchFn)
+    expect(s.server).toEqual({ 'agua nascauch6x15': 40 })
+  })
+})
+
 /** A server that remembers what is POSTed to it, like the real one. */
 function statefulServer(initial: Record<string, number>) {
   const server: Record<string, number> = { ...initial }

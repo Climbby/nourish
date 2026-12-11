@@ -21,7 +21,7 @@ function loadMap(): Record<string, number> {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return {}
     const parsed = JSON.parse(raw) as Record<string, number>
-    return typeof parsed === 'object' && parsed !== null ? parsed : {}
+    return typeof parsed === 'object' && parsed !== null ? withoutRetired(parsed) : {}
   } catch {
     return {}
   }
@@ -174,62 +174,54 @@ function cleanMap(raw: unknown): Record<string, number> {
 
 /**
  * Pairings removed on 19 Nov 2026 because they made no sense (a chocolate cereal on diet cereal,
- * Weetabix on petal cereal, a ham pizza on a tuna pizza, a water pack on an inactive product).
- * They were deleted on the server, but every device still has its own copy and the sync sends a
- * name the server lacks back up, so each device forgets them once, before it syncs.
+ * Weetabix on petal cereal, a ham pizza on a tuna pizza, a water pack on an inactive product), as
+ * receipt name → the wrong product id. A device still running an old copy of the app can send them
+ * back to the server, so they are ignored wherever they come from, every time. The same name paired
+ * with a different product is a new, good pairing and is kept.
  */
-const RETIRED_ALIASES = [
-  'veetabix 430g',
-  'i2 cere fla aucha choc',
-  '12 cere fla aucha choco',
-  '12 pizza fiambre e quei',
-  'agua nascauch6x15',
-  'cer esp silh cnt eq fr ver 375g', // the exact line of its own product sent to Cereais pétalas
-]
-const PURGE_MARKER = 'nourish-alias-purge-2026-11-19b'
+const RETIRED_ALIASES: Record<string, number> = {
+  'veetabix 430g': 22,
+  'i2 cere fla aucha choc': 33,
+  '12 cere fla aucha choco': 33,
+  '12 pizza fiambre e quei': 52,
+  'agua nascauch6x15': 24,
+  'cer esp silh cnt eq fr ver 375g': 22, // the exact line of its own product sent to Cereais pétalas
+}
 
-export function purgeRetiredAliases(): void {
-  if (!hasLocalStorage()) return
-  try {
-    if (localStorage.getItem(PURGE_MARKER)) return
-    const map = loadMap()
-    let changed = false
-    for (const key of RETIRED_ALIASES) {
-      if (key in map) {
-        delete map[key]
-        changed = true
-      }
-    }
-    if (changed) saveMap(map)
-    localStorage.setItem(PURGE_MARKER, '1')
-  } catch {
-    /* storage blocked: the sync just behaves as before */
-  }
+function isRetired(key: string, id: unknown): boolean {
+  return Object.prototype.hasOwnProperty.call(RETIRED_ALIASES, key) && RETIRED_ALIASES[key] === id
+}
+
+function withoutRetired(map: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(map).filter(([key, id]) => !isRetired(key, id)))
 }
 
 /**
  * Share the pairings between devices. The server's answer wins (every device
  * writes to it), pairings only this browser knows are sent up, and any pairing
- * that points at a product that no longer exists is dropped on both sides.
- * `existingProductIds` must cover every Grocy product, not just the pantry group.
+ * that points at a product that no longer exists, or is retired, is dropped on both sides.
+ * `existingProductIds` must cover every active Grocy product, not just the pantry group.
  * Best effort: offline or a server error leaves the local pairings untouched.
  */
 export async function syncAliasesWithServer(
   existingProductIds: ReadonlySet<number>,
   fetchFn: typeof fetch = fetch
 ): Promise<void> {
-  purgeRetiredAliases()
   try {
     const res = await fetchFn(SERVER_URL, { cache: 'no-store' })
     if (!res.ok) return
     const body = (await res.json()) as { aliases?: unknown }
-    const server = cleanMap(body.aliases)
+    const fetched = cleanMap(body.aliases)
+    const server = withoutRetired(fetched)
     const local = cleanMap(loadMap())
     const removed = loadKeySet(REMOVED_KEY) ?? new Set<string>()
     const synced = loadKeySet(SYNCED_KEY) // null = this device never synced this way before
 
     const changes: Record<string, number | null> = {}
     const merged: Record<string, number> = {}
+    for (const [key, id] of Object.entries(fetched)) {
+      if (isRetired(key, id)) changes[key] = null
+    }
     for (const [key, id] of Object.entries(server)) {
       if (removed.has(key)) changes[key] = null // forgotten here, tell the server
       else if (existingProductIds.has(id)) merged[key] = id

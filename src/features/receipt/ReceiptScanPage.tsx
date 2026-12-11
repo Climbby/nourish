@@ -1,3 +1,4 @@
+import { dropUnavailableProducts, isActiveProduct, receiptProducts } from './receiptProducts'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { grocy } from '../../api/grocy'
@@ -306,12 +307,17 @@ export function ReceiptScanPage() {
     grocy
       .getProducts()
       .then((all) => {
-        setProducts(all.filter((p) => p.product_group_id === DESPENSA_GROUP_ID))
-        // Pairings are shared between devices; drop any that point at a deleted product.
-        void syncAliasesWithServer(new Set(all.map((p) => p.id)))
+        setProducts(receiptProducts(all, DESPENSA_GROUP_ID))
+        // Pairings are shared between devices; drop any that point at a deleted or inactive product.
+        void syncAliasesWithServer(new Set(all.filter(isActiveProduct).map((p) => p.id)))
       })
       .catch(() => setError('Não foi possível carregar produtos'))
   }, [])
+
+  useEffect(() => {
+    if (products.length === 0) return
+    setReviewLines((prev) => dropUnavailableProducts(prev, products))
+  }, [products, reviewLines])
 
   const knownGenericos = useMemo(() => listKnownGenericos(products), [products])
 
@@ -513,7 +519,7 @@ export function ReceiptScanPage() {
       setWaitStageStartedAt(Date.now())
       let prodList = products
       if (prodList.length === 0) {
-        prodList = (await grocy.getProducts()).filter((p) => p.product_group_id === DESPENSA_GROUP_ID)
+        prodList = receiptProducts(await grocy.getProducts(), DESPENSA_GROUP_ID)
         if (cancelled()) return
         setProducts(prodList)
       }
@@ -1544,7 +1550,7 @@ export function ReceiptScanPage() {
                           return (
                             <option key={m.productId} value={m.productId}>
                               {label}
-                              {label !== p.name ? ` · ${p.name}` : ''} ({Math.round(m.score * 100)}%)
+                              {label !== p.name ? ` · ${p.name}` : ''}
                             </option>
                           )
                         })}
@@ -1567,7 +1573,7 @@ export function ReceiptScanPage() {
                     <p className="text-[11px] text-nourish-text-dim leading-snug">
                       {isNewProduct
                         ? 'Cria uma variante com o nome do talão; o genérico agrupa na Despensa.'
-                        : 'Stock e preço somam a esta variante — mesmo se o talão tiver outro nome.'}
+                        : 'Stock e preço somam a esta variante — mesmo se o talão tiver outro nome. Para trocar, toca na lista acima (ou escolhe «Criar entrada nova»).'}
                     </p>
 
                     <div className="grid grid-cols-2 gap-2">
