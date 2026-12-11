@@ -177,10 +177,6 @@ export function ReviewLineCard({ line, knownGenericos, onUpdate }: ReviewLineCar
                   nameOrigin: 'manual',
                 })
               }}
-              onBlur={() => {
-                // Not on every keystroke: trimming while typing would eat the space in "Água com gás".
-                onUpdate(line.id, { generico: canonicalizeGenerico(line.generico, knownGenericos) })
-              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault()
