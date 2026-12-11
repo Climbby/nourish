@@ -8,13 +8,17 @@ import {
   getNomeCurtoFromDesc,
 } from './despensaAnalytics'
 
-function normalizeKey(s: string): string {
+export function normalizeGenericoKey(s: string): string {
   return s
     .trim()
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/\s+/g, ' ')
+}
+
+function normalizeKey(s: string): string {
+  return normalizeGenericoKey(s)
 }
 
 function tokenSet(s: string): Set<string> {
@@ -52,6 +56,29 @@ export function genericoSimilarity(receiptName: string, candidate: string): numb
 export type GenericoSourceProduct = {
   name: string
   description: string | null
+  active?: number | string | boolean | null
+}
+
+/**
+ * Clean, deduplicated, sorted list of [Generico] tags from active Grocy products.
+ * Never returns raw shop SKU names or cooking aliases.
+ */
+export function listActiveGenericos(products: readonly GenericoSourceProduct[]): string[] {
+  const byKey = new Map<string, string>()
+  for (const p of products) {
+    if (Number(p.active ?? 1) !== 1) continue
+    const t = getGenericoFromDesc(p.description)?.trim()
+    if (!t) continue
+    const key = normalizeKey(t)
+    const prev = byKey.get(key)
+    if (!prev) {
+      byKey.set(key, t)
+    } else if (prev === prev.toLowerCase() && t !== t.toLowerCase()) {
+      // Prefer capitalized/accented display label over all-lowercase
+      byKey.set(key, t)
+    }
+  }
+  return [...byKey.values()].sort((a, b) => a.localeCompare(b, 'pt'))
 }
 
 /** Unique Generico + cooking-name labels from Despensa products. */

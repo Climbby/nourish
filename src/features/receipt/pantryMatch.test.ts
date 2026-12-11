@@ -5,6 +5,7 @@ import { buildReviewLines, chooseProduct } from './buildReviewLines'
 import { cleanListItemName, familyForListItem, type TripContext } from './marketyTrip'
 import { coverage, words } from './matchProduct'
 import { buildPantryCatalog } from './pantryCatalog'
+import { setAlias } from './receiptAliases'
 import type { ReceiptLine } from './types'
 
 function prod(id: number, name: string, generico?: string, active = 1): Product {
@@ -147,20 +148,21 @@ describe('the AI answer in the review lines', () => {
     expect(row.genericoChoice).toBe('generic')
   })
 
-  it('does not overwrite the family a matched product already has', () => {
+  it('does not overwrite the family an aliased product already has', () => {
+    setAlias('LEITE UHT MG CNT 1L 1,5%', 2)
     const [row] = buildReviewLines([line('LEITE UHT MG CNT 1L 1,5%')], pantry, [], undefined, {
       0: { productId: 2, family: 'Lacticínios' },
     })
     expect(row.productId).toBe(2)
     expect(row.generico).toBe('Leite')
-    expect(row.genericoChoice).toBe('pending')
+    expect(row.genericoChoice).toBe('generic')
   })
 
-  it('gives a matched product with no family the AI family', () => {
+  it('gives an unmatched line the AI family without binding to another SKU', () => {
     const [row] = buildReviewLines([line('ARROZ CIGALA')], pantry, [], undefined, {
       0: { productId: 3, family: 'Arroz' },
     })
-    expect(row.productId).toBe(3)
+    expect(row.productId).toBeNull()
     expect(row.generico).toBe('Arroz')
     expect(row.genericoChoice).toBe('generic')
   })

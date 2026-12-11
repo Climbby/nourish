@@ -1,6 +1,6 @@
 import { matchReceiptLinesToPantry, type PantryLineMatch } from '../../api/ai'
 import type { Product } from '../../types/grocy'
-import { listKnownGenericos } from '../../utils/genericoSuggestions'
+import { listActiveGenericos } from '../../utils/genericoSuggestions'
 import type { TripContext } from './marketyTrip'
 import { buildPantryCatalog } from './pantryCatalog'
 import type { ReceiptLine } from './types'
@@ -29,7 +29,7 @@ export async function buildAiMatches(
     })),
     catalog,
     new Set(products.map((p) => p.id)),
-    listKnownGenericos(products),
+    listActiveGenericos(products),
     signal
   )
   const out: Record<number, PantryLineMatch> = {}

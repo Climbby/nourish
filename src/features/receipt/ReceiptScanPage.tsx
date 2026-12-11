@@ -6,9 +6,7 @@ import { grocyConfig } from '../../config/grocy'
 import { IosToggle } from '../../components/IosToggle'
 import { VisitReceiptSheet } from '../../components/VisitReceiptSheet'
 import type { Product } from '../../types/grocy'
-import { cookingName, getBuyAmountFromDesc } from '../../utils/despensaAnalytics'
-import { listKnownGenericos } from '../../utils/genericoSuggestions'
-import { GenericoAutocomplete } from '../../components/GenericoAutocomplete'
+import { listActiveGenericos } from '../../utils/genericoSuggestions'
 import { suggestReceiptGenericos } from '../../api/ai'
 import { getActiveProfileId, profileScopedKey } from '../../utils/householdProfiles'
 import { useProfileScopedKey } from '../../hooks/useProfileScopedKey'
@@ -32,6 +30,7 @@ import { extractReceiptVisionFromDataUrl } from './extractReceiptVision'
 import { prepareReceiptImage, rotateDataUrl } from './receiptCapture'
 import { ReceiptImagePeek } from './ReceiptImagePeek'
 import { ReceiptWaiting } from './ReceiptWaiting'
+import { ReviewLineCard } from './ReviewLineCard'
 import {
   blobToDataUrl,
   dataUrlToBlob,
@@ -44,7 +43,6 @@ import { expectedReadMs, loadReadHistory, recordReadDuration, type WaitStage } f
 import { matchVisitForReceipt } from './matchVisit'
 import { resolveReceiptStore } from './resolveReceiptStore'
 import { fetchSupermarketVisits, type SupermarketVisit } from '../../api/homelabMetrics'
-import { rankProductMatches } from './matchProduct'
 import { formatPtDate } from '../../utils/formatPtDate'
 import { useReceiptOcr } from './useReceiptOcr'
 import { useFuelPrices } from '../../hooks/useFuelPrices'
@@ -83,64 +81,9 @@ function blobUrlFor(source: File | string): string {
   return blob ? URL.createObjectURL(blob) : source
 }
 
-const inputClass =
-  'w-full px-3 py-2 bg-nourish-surface-high border border-nourish-border rounded-lg text-nourish-text text-sm focus:outline-none focus:ring-2 focus:ring-nourish-primary'
-
 /** Compact store/date rows — no focus ring (clipped by overflow-hidden parents on capture). */
 const compactFieldClass =
   'w-full px-3 py-2 bg-nourish-surface-high border border-nourish-border rounded-lg text-nourish-text text-sm outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 [-webkit-tap-highlight-color:transparent]'
-
-/** Controlled number field that keeps an empty string while clearing (avoids `|| 0` snap-back). */
-function DraftNumberInput({
-  value,
-  onValueChange,
-  min,
-  step,
-  className,
-}: {
-  value: number
-  onValueChange: (n: number) => void
-  min?: string
-  step?: string
-  className?: string
-}) {
-  const [text, setText] = useState(() => String(value))
-  const focusedRef = useRef(false)
-
-  useEffect(() => {
-    if (!focusedRef.current) setText(String(value))
-  }, [value])
-
-  return (
-    <input
-      type="number"
-      min={min}
-      step={step}
-      value={text}
-      className={className}
-      onFocus={() => {
-        focusedRef.current = true
-      }}
-      onChange={(e) => {
-        const raw = e.target.value
-        setText(raw)
-        if (raw === '' || raw === '-' || raw === '.') {
-          onValueChange(0)
-          return
-        }
-        const n = parseFloat(raw)
-        if (Number.isFinite(n)) onValueChange(n)
-      }}
-      onBlur={() => {
-        focusedRef.current = false
-        const n = parseFloat(text)
-        const next = Number.isFinite(n) ? n : 0
-        onValueChange(next)
-        setText(String(next))
-      }}
-    />
-  )
-}
 
 const STORE_OPTIONS: { value: ReceiptStore; label: string }[] = [
   { value: 'mixed', label: 'Misto / auto' },
@@ -319,16 +262,10 @@ export function ReceiptScanPage() {
     setReviewLines((prev) => dropUnavailableProducts(prev, products))
   }, [products, reviewLines])
 
-  const knownGenericos = useMemo(() => listKnownGenericos(products), [products])
+  const knownGenericos = useMemo(() => listActiveGenericos(products), [products])
 
-  const pendingGenericoCount = useMemo(
-    () =>
-      reviewLines.filter(
-        (l) =>
-          l.included &&
-          l.genericoChoice === 'pending' &&
-          (l.nameOrigin === 'ocr' || l.nameOrigin === 'fuzzy' || l.nameOrigin === 'alias')
-      ).length,
+  const missingGenericoCount = useMemo(
+    () => reviewLines.filter((l) => l.included && !l.generico.trim()).length,
     [reviewLines]
   )
 
@@ -630,35 +567,14 @@ export function ReceiptScanPage() {
 
   function updateLine(id: string, patch: Partial<ReviewLine>) {
     setReviewLines((prev) => {
-      const next = prev.map((l) => {
-        if (l.id !== id) return l
-        const updated = { ...l, ...patch }
-        if (patch.productId !== undefined && patch.productId !== l.productId) {
-          const p =
-            patch.productId != null ? products.find((x) => x.id === patch.productId) : undefined
-          if (p) {
-            updated.stockAmount = getBuyAmountFromDesc(p.description, p.id)
-          }
-          if (patch.nameOrigin === undefined) {
-            updated.nameOrigin = 'manual'
-            updated.genericoChoice = 'keep'
-          }
-        }
-        return updated
-      })
+      const next = prev.map((l) => (l.id === id ? { ...l, ...patch } : l))
       scheduleDraftSave(next, draftId)
       return next
     })
   }
 
   async function handleSuggestGenericosAi() {
-    const targets = reviewLines.filter(
-      (l) =>
-        l.included &&
-        l.genericoChoice === 'pending' &&
-        !l.generico.trim() &&
-        (l.nameOrigin === 'ocr' || l.nameOrigin === 'fuzzy')
-    )
+    const targets = reviewLines.filter((l) => l.included && !l.generico.trim())
     if (targets.length === 0) return
     setAiGenericoBusy(true)
     try {
@@ -670,7 +586,12 @@ export function ReceiptScanPage() {
         const next = prev.map((l) => {
           const s = suggestions[l.id]
           if (!s) return l
-          return { ...l, generico: s, genericoChoice: 'generic' as const }
+          return {
+            ...l,
+            generico: s,
+            genericoChoice: 'generic' as const,
+            nameOrigin: 'fuzzy' as const,
+          }
         })
         scheduleDraftSave(next, draftId)
         return next
@@ -748,13 +669,20 @@ export function ReceiptScanPage() {
 
       const result = await commitReceiptLines(reviewLines, purchasedDate, rememberAliases, {
         storeLabel,
+        products,
       })
 
-      const productIdByLine = new Map(result.productIds.map((p) => [p.lineId, p.productId]))
-      for (const s of result.succeeded) productIdByLine.set(s.lineId, s.productId)
+      const resolvedByLine = new Map<string, { productId: number; productName?: string }>(
+        result.productIds.map((p) => [p.lineId, { productId: p.productId, productName: p.productName }])
+      )
+      for (const s of result.succeeded) {
+        const prev = resolvedByLine.get(s.lineId)
+        resolvedByLine.set(s.lineId, { productId: s.productId, productName: prev?.productName })
+      }
       const priceItems = included
         .map((l) => {
-          const productId = productIdByLine.get(l.id) ?? l.productId
+          const resolvedLine = resolvedByLine.get(l.id)
+          const productId = resolvedLine?.productId ?? l.productId
           const unitPrice =
             l.receiptLine.unitPrice > 0
               ? l.receiptLine.unitPrice
@@ -767,7 +695,7 @@ export function ReceiptScanPage() {
               ? 'kg'
               : 'un'
           return {
-            product_name: l.productName?.trim() || l.receiptLine.name,
+            product_name: resolvedLine?.productName?.trim() || l.receiptLine.name,
             product_id: productId ?? null,
             unit_price: unitPrice,
             qty: l.receiptLine.qty > 0 ? l.receiptLine.qty : l.stockAmount,
@@ -805,7 +733,7 @@ export function ReceiptScanPage() {
       if (linkVisitEnteredAt) {
         const totalEur = included.reduce((sum, l) => sum + (l.price > 0 ? l.price : 0), 0)
         const lines = included.map((l) => {
-          const productId = productIdByLine.get(l.id) ?? l.productId
+          const productId = resolvedByLine.get(l.id)?.productId ?? l.productId
           const unitPrice =
             l.receiptLine.unitPrice > 0
               ? l.receiptLine.unitPrice
@@ -814,14 +742,14 @@ export function ReceiptScanPage() {
                 : l.price
           const qty = l.receiptLine.qty > 0 ? l.receiptLine.qty : l.stockAmount
           const name = l.receiptLine.name
-          const productName = (l.productName || name).trim()
+          const genericoLabel = l.generico?.trim() || ''
           return {
             name,
             qty,
             unit_price: Math.round(unitPrice * 100) / 100,
             line_total: Math.round((l.price > 0 ? l.price : unitPrice * qty) * 100) / 100,
             product_id: productId ?? null,
-            product_name: productName !== name ? productName : null,
+            product_name: genericoLabel && genericoLabel !== name ? genericoLabel : null,
           }
         })
         await linkReceiptToVisit({
@@ -848,6 +776,10 @@ export function ReceiptScanPage() {
         }
       }
       setCommitResult(result)
+      void grocy
+        .getProducts()
+        .then((all) => setProducts(receiptProducts(all, DESPENSA_GROUP_ID)))
+        .catch(() => {})
       if (draftId) {
         dropDraft(draftId)
         setDraftId(null)
@@ -889,7 +821,6 @@ export function ReceiptScanPage() {
       ? { sum: linesSum, total: receiptTotal }
       : null
   const includedCount = reviewLines.filter((l) => l.included).length
-  const createCount = reviewLines.filter((l) => l.included && l.productId == null).length
   const reviewStoreLabel =
     STORE_LABELS[
       store === 'mixed' && (detectedStore === 'continente' || detectedStore === 'auchan')
@@ -1292,7 +1223,7 @@ export function ReceiptScanPage() {
               <div className="min-w-0">
                 <p className="text-sm font-medium text-nourish-text">Lembrar associação de produtos</p>
                 <p className="text-xs text-nourish-text-dim leading-snug mt-0.5">
-                  Liga o nome do talão ao produto da Despensa nos próximos talões.
+                  Liga o nome do talão ao seu genérico nos próximos talões.
                 </p>
               </div>
               <IosToggle
@@ -1304,15 +1235,15 @@ export function ReceiptScanPage() {
 
             <p className="text-xs text-nourish-text-dim">
               {includedCount} de {reviewLines.length} linhas incluídas
-              {pendingGenericoCount > 0 && (
-                <span className="text-amber-700/90">
+              {missingGenericoCount > 0 && (
+                <span className="text-amber-400">
                   {' '}
-                  · {pendingGenericoCount} com nome automático
+                  · {missingGenericoCount} sem genérico
                 </span>
               )}
             </p>
 
-            {pendingGenericoCount > 0 && (
+            {missingGenericoCount > 0 && (
               <button
                 type="button"
                 onClick={() => void handleSuggestGenericosAi()}
@@ -1324,283 +1255,14 @@ export function ReceiptScanPage() {
             )}
 
             <div className="space-y-3">
-              {reviewLines.map((line) => {
-                const matches = rankProductMatches(line.receiptLine.name, products)
-                const isNewProduct = line.productId == null
-                const creating = isNewProduct && line.included
-                const autoSelected =
-                  line.nameOrigin === 'ocr' ||
-                  line.nameOrigin === 'fuzzy' ||
-                  line.nameOrigin === 'alias'
-                const listedIds = new Set(line.listProductIds ?? [])
-                const listedProducts = products
-                  .filter((p) => listedIds.has(p.id))
-                  .sort((a, b) => {
-                    const sa = matches.find((m) => m.productId === a.id)?.score ?? 0
-                    const sb = matches.find((m) => m.productId === b.id)?.score ?? 0
-                    return sb - sa
-                  })
-                  .slice(0, 12)
-                const suggested =
-                  line.productId == null && line.suggestedProductId != null
-                    ? products.find((p) => p.id === line.suggestedProductId)
-                    : undefined
-                const originLabel =
-                  line.nameOrigin === 'fuzzy' && line.tripItem
-                    ? `Da lista: ${line.tripItem}`
-                    : line.nameOrigin === 'fuzzy'
-                    ? 'Correspondência automática'
-                    : line.nameOrigin === 'alias'
-                      ? 'Associado guardado'
-                      : line.nameOrigin === 'ocr'
-                        ? 'Nome do talão'
-                        : null
-                const needsResolve = autoSelected && line.genericoChoice === 'pending'
-                const showGenericoField =
-                  line.genericoChoice === 'generic' ||
-                  (creating && Boolean(line.generico.trim()))
-
-                return (
-                  <div
-                    key={line.id}
-                    className={`rounded-2xl border p-3 space-y-2 ${
-                      line.included
-                        ? 'border-nourish-primary/40 bg-nourish-surface'
-                        : 'border-nourish-border bg-nourish-surface opacity-70'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2">
-                      <input
-                        type="checkbox"
-                        checked={line.included}
-                        onChange={(e) => updateLine(line.id, { included: e.target.checked })}
-                        className="mt-1 rounded border-nourish-border"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="text-xs text-nourish-text-dim truncate min-w-0">
-                            {line.receiptLine.name}
-                          </p>
-                          {originLabel && (
-                            <span className="shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 border border-amber-500/30">
-                              {originLabel}
-                            </span>
-                          )}
-                          {line.tripItem && line.nameOrigin !== 'fuzzy' && (
-                            <span className="shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-nourish-primary/15 text-nourish-primary border border-nourish-primary/30">
-                              Lista: {line.tripItem}
-                            </span>
-                          )}
-                          {line.genericoChoice === 'keep' && autoSelected && (
-                            <span className="shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-nourish-surface-high text-nourish-text-dim border border-nourish-border">
-                              Mantido
-                            </span>
-                          )}
-                          {line.genericoChoice === 'generic' && line.generico.trim() && (
-                            <span className="shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-nourish-primary/15 text-nourish-primary border border-nourish-primary/30">
-                              Genérico: {line.generico.trim()}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-nourish-text-dim tabular-nums">
-                          €{line.receiptLine.lineTotal.toFixed(2)}
-                          {line.receiptLine.qty !== 1 &&
-                            ` · ${line.receiptLine.qty} × €${line.receiptLine.unitPrice.toFixed(2)}`}
-                          {creating && ' · novo'}
-                        </p>
-                      </div>
-                    </div>
-
-                    {suggested && (
-                      <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-2.5 space-y-2">
-                        <p className="text-[11px] text-amber-800 leading-snug">
-                          Não tenho a certeza deste nome. Será{' '}
-                          <strong>{cookingName(suggested.name, suggested.description)}</strong>?
-                        </p>
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateLine(line.id, {
-                                productId: suggested.id,
-                                included: true,
-                                nameOrigin: 'manual',
-                                genericoChoice: 'keep',
-                                suggestedProductId: null,
-                              })
-                            }
-                            className="py-2 rounded-lg text-xs font-semibold bg-nourish-primary/15 text-nourish-primary border border-nourish-primary/40"
-                          >
-                            Sim, é este
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => updateLine(line.id, { suggestedProductId: null })}
-                            className="py-2 rounded-lg text-xs font-semibold border border-nourish-border text-nourish-text"
-                          >
-                            Não, é outro
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {needsResolve && !suggested && (
-                      <div className="rounded-xl bg-nourish-surface-high/80 border border-nourish-border p-2.5 space-y-2">
-                        <p className="text-[11px] text-nourish-text-dim leading-snug">
-                          Nome veio do talão. Mantém o SKU ou define um nome genérico (família) para
-                          agrupar na Despensa.
-                        </p>
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateLine(line.id, { genericoChoice: 'keep', generico: '' })
-                            }
-                            className="py-2 rounded-lg text-xs font-semibold border border-nourish-border text-nourish-text"
-                          >
-                            Manter como está
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateLine(line.id, {
-                                genericoChoice: 'generic',
-                                generico: line.generico || '',
-                              })
-                            }
-                            className="py-2 rounded-lg text-xs font-semibold bg-nourish-primary/15 text-nourish-primary border border-nourish-primary/40"
-                          >
-                            Definir genérico
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    {creating && (
-                      <div>
-                        <label className="text-xs text-nourish-text-dim">
-                          Nome da variante (SKU)
-                        </label>
-                        <input
-                          type="text"
-                          value={line.productName}
-                          onChange={(e) =>
-                            updateLine(line.id, {
-                              productName: e.target.value,
-                              nameOrigin: 'manual',
-                            })
-                          }
-                          className={inputClass}
-                          placeholder="Nome como no talão"
-                        />
-                      </div>
-                    )}
-
-                    {showGenericoField && (
-                      <div>
-                        <label className="text-xs text-nourish-text-dim">
-                          Nome genérico (família)
-                        </label>
-                        <GenericoAutocomplete
-                          value={line.generico}
-                          known={knownGenericos}
-                          onChange={(v) =>
-                            updateLine(line.id, {
-                              generico: v,
-                              genericoChoice: v.trim() ? 'generic' : line.genericoChoice,
-                            })
-                          }
-                        />
-                      </div>
-                    )}
-
-                    <select
-                      value={line.productId ?? ''}
-                      onChange={(e) => {
-                        const v = e.target.value
-                        updateLine(line.id, {
-                          productId: v ? parseInt(v, 10) : null,
-                          included: true,
-                          nameOrigin: 'manual',
-                          genericoChoice: 'keep',
-                          suggestedProductId: null,
-                        })
-                      }}
-                      className={inputClass}
-                    >
-                      <option value="">Criar entrada nova…</option>
-                      {listedProducts.length > 0 && (
-                        <optgroup label={`Da lista: ${line.tripItem ?? ''}`}>
-                          {listedProducts.map((p) => {
-                            const label = cookingName(p.name, p.description)
-                            return (
-                              <option key={`l-${p.id}`} value={p.id}>
-                                {label}
-                                {label !== p.name ? ` · ${p.name}` : ''}
-                              </option>
-                            )
-                          })}
-                        </optgroup>
-                      )}
-                      {matches
-                        .filter((m) => !listedProducts.some((p) => p.id === m.productId))
-                        .map((m) => {
-                          const p = products.find((x) => x.id === m.productId)!
-                          const label = cookingName(p.name, p.description)
-                          return (
-                            <option key={m.productId} value={m.productId}>
-                              {label}
-                              {label !== p.name ? ` · ${p.name}` : ''}
-                            </option>
-                          )
-                        })}
-                      {products
-                        .filter(
-                          (p) =>
-                            !matches.some((m) => m.productId === p.id) &&
-                            !listedProducts.some((x) => x.id === p.id)
-                        )
-                        .map((p) => {
-                          const label = cookingName(p.name, p.description)
-                          return (
-                            <option key={p.id} value={p.id}>
-                              {label}
-                              {label !== p.name ? ` · ${p.name}` : ''}
-                            </option>
-                          )
-                        })}
-                    </select>
-                    <p className="text-[11px] text-nourish-text-dim leading-snug">
-                      {isNewProduct
-                        ? 'Cria uma variante com o nome do talão; o genérico agrupa na Despensa.'
-                        : 'Stock e preço somam a esta variante — mesmo se o talão tiver outro nome. Para trocar, toca na lista acima (ou escolhe «Criar entrada nova»).'}
-                    </p>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-xs text-nourish-text-dim">Stock (+)</label>
-                        <DraftNumberInput
-                          min="0.01"
-                          step="0.01"
-                          value={line.stockAmount}
-                          onValueChange={(n) => updateLine(line.id, { stockAmount: n })}
-                          className={inputClass}
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-nourish-text-dim">Preço (€)</label>
-                        <DraftNumberInput
-                          min="0"
-                          step="0.01"
-                          value={line.price}
-                          onValueChange={(n) => updateLine(line.id, { price: n })}
-                          className={inputClass}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
+              {reviewLines.map((line) => (
+                <ReviewLineCard
+                  key={line.id}
+                  line={line}
+                  knownGenericos={knownGenericos}
+                  onUpdate={updateLine}
+                />
+              ))}
             </div>
 
             {reviewLines.length === 0 && (
@@ -1627,11 +1289,7 @@ export function ReceiptScanPage() {
               disabled={committing || includedCount === 0}
               className="w-full py-3.5 rounded-xl font-semibold text-nourish-on-primary bg-nourish-primary disabled:opacity-40"
             >
-              {committing
-                ? 'A guardar…'
-                : createCount > 0
-                  ? `Guardar ${includedCount} (criar ${createCount} + preços)`
-                  : `Guardar ${includedCount} (stock + preços)`}
+              {committing ? 'A guardar…' : `Guardar ${includedCount} (stock + preços)`}
             </button>
           </>
         )}

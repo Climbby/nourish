@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   filterGenericoSuggestions,
+  listActiveGenericos,
   listKnownGenericos,
   suggestGenericoForName,
 } from './genericoSuggestions'
@@ -54,5 +55,42 @@ describe('genericoSuggestions', () => {
 
   it('filters autocomplete', () => {
     expect(filterGenericoSuggestions('cog', ['Cogumelos', 'Atum', 'Leite'])).toEqual(['Cogumelos'])
+  })
+
+  it('listActiveGenericos deduplicates active [Generico] tags and never returns SKU names', () => {
+    const skuProducts = [
+      {
+        name: 'AGUA S/GAS CONTINENTE 6L',
+        description: buildDespensaDescription(1, 0.99, { generico: 'agua' }),
+        active: 1,
+      },
+      {
+        name: 'AGUA NASC AUCH 15L',
+        description: buildDespensaDescription(1, 1.49, { generico: 'Água' }),
+        active: 1,
+      },
+      {
+        name: 'COGUMELOS LAM CNT 250G',
+        description: buildDespensaDescription(1, 1.2, { generico: 'Cogumelos' }),
+        active: 1,
+      },
+      {
+        name: 'PRODUTO ANTIGO INATIVO',
+        description: buildDespensaDescription(1, 1.0, { generico: 'Inativo' }),
+        active: 0,
+      },
+      {
+        name: 'SKU SEM GENERICO',
+        description: buildDespensaDescription(1, 1.5, { nomeCurto: 'Atum' }),
+        active: 1,
+      },
+    ]
+
+    const list = listActiveGenericos(skuProducts)
+    expect(list).toEqual(['Água', 'Cogumelos'])
+    expect(list.join('|')).not.toContain('CONTINENTE')
+    expect(list.join('|')).not.toContain('AUCH')
+    expect(list.join('|')).not.toContain('SKU SEM GENERICO')
+    expect(list).not.toContain('Inativo')
   })
 })
