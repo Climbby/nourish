@@ -15,7 +15,7 @@ export interface DisplayPrefs {
   hidePrices: boolean
   /** When true, hide macros/kcal bars even if profile/objectivos are on. */
   hideNutrition: boolean
-  /** When true, hide meals (and products) with no photo. */
+  /** When true, hide meals with no photo. */
   hideProductsWithoutImage: boolean
 }
 

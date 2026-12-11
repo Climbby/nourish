@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Nourish** — a mobile-first meal tracker PWA built on top of Grocy as its backend/database. The custom UI handles meal browsing, receipt scanning, recipe display, meal logging, and creation while Grocy handles all persistence via REST API.
 
-**Shopping lives in Markety** (`~/projects/markety`, same CT117): the shopping list, supermarket arrival push, and (being moved over) visits, trip/fuel costs, supermarket management, receipts and prices. Don't build new shopping features here. Nourish keeps *writing* to Grocy's `shopping_list` (the Compras button on the meals page); Markety shows it. The weekly planner and the Despensa tab were removed in Dec 2026. See `~/projects/markety/DESIGN.md` for what moves when.
+**Shopping lives in Markety** (`~/projects/markety`, same CT117): the shopping list, supermarket arrival push, and (being moved over) visits, trip/fuel costs, supermarket management, receipts and prices. Don't build new shopping features here. Nourish keeps *writing* to Grocy's `shopping_list` (the Compras button on the meals page, and the homelab low-stock check); Markety shows it. The weekly planner and the Despensa tab were removed in Dec 2026. See `~/projects/markety/DESIGN.md` for what moves when.
 
 ## Commands
 
