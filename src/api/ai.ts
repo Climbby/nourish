@@ -1,6 +1,181 @@
 import { stepsTextFromAi } from '../utils/parseDescription'
 
 const AI_URL = '/ai/v1/chat/completions'
+const MODELS_URL = '/ai/v1/models'
+
+export type ModelCapability = 'vision' | 'text'
+
+/** OpenRouter accepts at most 3 entries in the `models` fallback array. */
+const MAX_MODELS = 3
+
+export const DEFAULT_VISION_MODELS = [
+  'anthropic/claude-haiku-5.5',
+  'google/gemini-3.5-flash-lite',
+  'openai/gpt-5.4-nano',
+]
+export const DEFAULT_TEXT_MODELS = [
+  'deepseek/deepseek-v4-flash',
+  'anthropic/claude-haiku-5.5',
+  'google/gemini-3.1-flash-lite',
+]
+
+/** The env override (if any) first, then the defaults, without repeats. */
+export function resolveModelList(override: string | undefined, defaults: string[]): string[] {
+  return [...new Set([override?.trim() ?? '', ...defaults].filter(Boolean))].slice(0, MAX_MODELS)
+}
+
+const MODELS: Record<ModelCapability, string[]> = {
+  vision: resolveModelList(import.meta.env.VITE_OPENROUTER_VISION_MODEL, DEFAULT_VISION_MODELS),
+  text: resolveModelList(import.meta.env.VITE_OPENROUTER_TEXT_MODEL, DEFAULT_TEXT_MODELS),
+}
+
+/** One entry of OpenRouter's /models catalog (only the fields used here). Prices are USD per token. */
+export interface CatalogModel {
+  id: string
+  created?: number
+  architecture?: { input_modalities?: string[]; output_modalities?: string[] }
+  pricing?: { prompt?: string | number; completion?: string | number }
+}
+
+const TRUSTED_FAMILIES: Record<ModelCapability, RegExp[]> = {
+  vision: [
+    /^anthropic\/claude-haiku-/,
+    /^google\/gemini-.*flash-lite/,
+    /^google\/gemini-.*flash/,
+    /^openai\/gpt-.*nano/,
+    /^openai\/gpt-.*mini/,
+  ],
+  text: [
+    /^deepseek\/deepseek-.*flash/,
+    /^anthropic\/claude-haiku-/,
+    /^google\/gemini-.*flash-lite/,
+    /^openai\/gpt-.*nano/,
+    /^openai\/gpt-.*mini/,
+  ],
+}
+
+const MAX_PROMPT_PRICE = 1.0 / 1e6
+const MAX_COMPLETION_PRICE = 5.0 / 1e6
+
+function price(value: string | number | undefined, cap: number): number | null {
+  const n = Number.parseFloat(String(value))
+  // Negative prices are OpenRouter's "varies" sentinel (routers).
+  return Number.isFinite(n) && n >= 0 && n <= cap ? n : null
+}
+
+/**
+ * Pick up to 3 replacement models from OpenRouter's catalog: the newest cheap ones from trusted
+ * families, one per provider first. With no trusted family left, the cheapest that can do the job.
+ */
+export function selectBestModelsFromCatalog(
+  catalogModels: CatalogModel[],
+  capability: ModelCapability
+): string[] {
+  const usable = catalogModels.flatMap((m) => {
+    // ":free", ":batch", ":tee"... are variants and "~..." are router aliases.
+    if (typeof m?.id !== 'string' || m.id.includes(':') || m.id.startsWith('~')) return []
+    const input = m.architecture?.input_modalities ?? []
+    const output = m.architecture?.output_modalities ?? []
+    if (!input.includes(capability === 'vision' ? 'image' : 'text')) return []
+    // Chat answers must be text: no image generators, no audio/video models.
+    if (output.length !== 1 || output[0] !== 'text') return []
+    if (/-image(-|$)/.test(m.id)) return []
+    const prompt = price(m.pricing?.prompt, MAX_PROMPT_PRICE)
+    const completion = price(m.pricing?.completion, MAX_COMPLETION_PRICE)
+    if (prompt == null || completion == null) return []
+    return [{ id: m.id, created: m.created ?? 0, cost: prompt + completion }]
+  })
+
+  const trusted = usable.filter((m) => TRUSTED_FAMILIES[capability].some((re) => re.test(m.id)))
+  const ranked = trusted.length
+    ? trusted.sort((a, b) => b.created - a.created)
+    : usable.sort((a, b) => a.cost - b.cost || b.created - a.created)
+
+  const providers = new Set<string>()
+  const diverse: string[] = []
+  const rest: string[] = []
+  for (const { id } of ranked) {
+    const provider = id.split('/')[0]
+    if (providers.has(provider)) rest.push(id)
+    else {
+      providers.add(provider)
+      diverse.push(id)
+    }
+  }
+  return [...diverse, ...rest].slice(0, MAX_MODELS)
+}
+
+const MODEL_CACHE_MS = 24 * 60 * 60 * 1000
+const modelCacheKey = (capability: ModelCapability) => `nourish.aiModels.${capability}`
+
+function readCachedModels(capability: ModelCapability): string[] | null {
+  try {
+    const raw = localStorage.getItem(modelCacheKey(capability))
+    if (!raw) return null
+    const { models, savedAt } = JSON.parse(raw)
+    if (!Array.isArray(models) || models.length === 0) return null
+    if (!(Date.now() - savedAt < MODEL_CACHE_MS)) return null
+    return models.slice(0, MAX_MODELS)
+  } catch {
+    return null
+  }
+}
+
+function cacheModels(capability: ModelCapability, models: string[]): void {
+  try {
+    localStorage.setItem(modelCacheKey(capability), JSON.stringify({ models, savedAt: Date.now() }))
+  } catch {
+    /* no storage: the next call discovers again */
+  }
+}
+
+async function discoverModels(capability: ModelCapability, signal?: AbortSignal): Promise<string[]> {
+  try {
+    const res = await fetch(MODELS_URL, { signal })
+    if (!res.ok) return []
+    const data = await res.json()
+    return selectBestModelsFromCatalog(Array.isArray(data?.data) ? data.data : [], capability)
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') throw e
+    return []
+  }
+}
+
+function isModelUnavailable(status: number, body: string): boolean {
+  return (
+    (status === 404 || status === 400) &&
+    /no endpoints found|not a valid model|model.*not found|deprecated|unavailable/i.test(body)
+  )
+}
+
+/**
+ * POST a chat completion with a fallback list, which OpenRouter walks through on provider errors.
+ * If the models themselves are gone, pick new ones from the catalog, remember them for 24 h and
+ * retry once. Returns the raw response so each caller keeps its own error handling.
+ */
+async function chatCompletion(
+  capability: ModelCapability,
+  body: Record<string, unknown>,
+  signal?: AbortSignal
+): Promise<Response> {
+  const send = (models: string[]) =>
+    fetch(AI_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({ model: models[0], models, ...body }),
+    })
+
+  const res = await send(readCachedModels(capability) ?? MODELS[capability])
+  if (res.status !== 404 && res.status !== 400) return res
+  const text = await res.clone().text().catch(() => '')
+  if (!isModelUnavailable(res.status, text)) return res
+
+  const found = await discoverModels(capability, signal)
+  if (found.length === 0) return res
+  cacheModels(capability, found)
+  return send(found)
+}
 
 function aiRequestError(status: number, body: string): Error {
   if (status === 401) {
@@ -8,16 +183,13 @@ function aiRequestError(status: number, body: string): Error {
       'Chave OpenRouter em falta ou inválida. Adiciona OPENROUTER_API_KEY ao .env e reinicia npm run dev. Em produção, faz deploy do nginx com a chave (skill /deploy).'
     )
   }
-  if (status === 404 && body.includes('No endpoints found')) {
+  if (isModelUnavailable(status, body)) {
     return new Error(
-      'Modelo IA indisponível no OpenRouter. Atualiza VITE_OPENROUTER_TEXT_MODEL e VITE_OPENROUTER_VISION_MODEL no .env (ex.: deepseek/deepseek-v4-flash e google/gemini-2.5-flash) e reinicia o servidor.'
+      'Modelo IA indisponível no OpenRouter. Atualiza VITE_OPENROUTER_TEXT_MODEL e VITE_OPENROUTER_VISION_MODEL no .env (ex.: deepseek/deepseek-v4-flash e anthropic/claude-haiku-5.5) e reinicia o servidor.'
     )
   }
   return new Error(`Análise IA falhou (${status}): ${body}`)
 }
-
-const VISION_MODEL = import.meta.env.VITE_OPENROUTER_VISION_MODEL || 'google/gemini-2.5-flash'
-const TEXT_MODEL = import.meta.env.VITE_OPENROUTER_TEXT_MODEL || 'deepseek/deepseek-v4-flash'
 
 export interface MealAnalysis {
   calories: number | null
@@ -152,12 +324,9 @@ export async function requestVisionJson(
   else externalSignal?.addEventListener('abort', onExternalAbort, { once: true })
 
   try {
-    const res = await fetch(AI_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: VISION_MODEL,
+    const res = await chatCompletion(
+      'vision',
+      {
         messages: [
           { role: 'system', content: systemPrompt },
           {
@@ -170,8 +339,9 @@ export async function requestVisionJson(
         ],
         max_tokens: maxTokens,
         temperature: 0.1,
-      }),
-    })
+      },
+      controller.signal
+    )
 
     if (!res.ok) {
       const text = await res.text().catch(() => '')
@@ -235,15 +405,10 @@ export async function analyzeMeal(
     messages.push({ role: 'user', content: userText })
   }
 
-  const res = await fetch(AI_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: useVision ? VISION_MODEL : TEXT_MODEL,
-      messages,
-      max_tokens: 1024,
-      temperature: 0.2,
-    }),
+  const res = await chatCompletion(useVision ? 'vision' : 'text', {
+    messages,
+    max_tokens: 1024,
+    temperature: 0.2,
   })
 
   if (!res.ok) {
@@ -321,22 +486,17 @@ export async function extractIngredientNamesFromSteps(steps: string): Promise<st
   const text = steps.trim()
   if (text.length < 12) return []
 
-  const res = await fetch(AI_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: TEXT_MODEL,
-      messages: [
-        {
-          role: 'system',
-          content:
-            'És um assistente de cozinha Português. Dado os passos de uma receita, lista os ingredientes mencionados (só nomes, sem quantidades nem unidades). Devolve APENAS um array JSON de strings, ex: ["atum","esparguete","azeite"]. Sem explicações.',
-        },
-        { role: 'user', content: text },
-      ],
-      max_tokens: 256,
-      temperature: 0.1,
-    }),
+  const res = await chatCompletion('text', {
+    messages: [
+      {
+        role: 'system',
+        content:
+          'És um assistente de cozinha Português. Dado os passos de uma receita, lista os ingredientes mencionados (só nomes, sem quantidades nem unidades). Devolve APENAS um array JSON de strings, ex: ["atum","esparguete","azeite"]. Sem explicações.',
+      },
+      { role: 'user', content: text },
+    ],
+    max_tokens: 256,
+    temperature: 0.1,
   })
 
   if (!res.ok) return []
@@ -362,22 +522,17 @@ export async function extractShoppingNamesFromTranscript(transcript: string): Pr
   const text = transcript.trim()
   if (text.length < 2) return []
 
-  const res = await fetch(AI_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: TEXT_MODEL,
-      messages: [
-        {
-          role: 'system',
-          content:
-            'És um assistente de lista de compras em Português (Portugal). Dado o que a pessoa disse em voz alta, extrai APENAS os nomes dos produtos a comprar. Exemplos: "preciso de leite e pão" → ["leite","pão"]; "atum, ovos e saco do lixo" → ["atum","ovos","saco do lixo"]. Não inventes produtos. Não incluas verbos nem frases de preenchimento (preciso, quero, compra, disto). Devolve APENAS um array JSON de strings. Sem explicações.',
-        },
-        { role: 'user', content: text },
-      ],
-      max_tokens: 256,
-      temperature: 0.1,
-    }),
+  const res = await chatCompletion('text', {
+    messages: [
+      {
+        role: 'system',
+        content:
+          'És um assistente de lista de compras em Português (Portugal). Dado o que a pessoa disse em voz alta, extrai APENAS os nomes dos produtos a comprar. Exemplos: "preciso de leite e pão" → ["leite","pão"]; "atum, ovos e saco do lixo" → ["atum","ovos","saco do lixo"]. Não inventes produtos. Não incluas verbos nem frases de preenchimento (preciso, quero, compra, disto). Devolve APENAS um array JSON de strings. Sem explicações.',
+      },
+      { role: 'user', content: text },
+    ],
+    max_tokens: 256,
+    temperature: 0.1,
   })
 
   if (!res.ok) return []
@@ -421,15 +576,10 @@ export async function analyzeProduct(
     messages.push({ role: 'user', content: `Produto: ${productName}` })
   }
 
-  const res = await fetch(AI_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: useVision ? VISION_MODEL : TEXT_MODEL,
-      messages,
-      max_tokens: 128,
-      temperature: 0.1,
-    }),
+  const res = await chatCompletion(useVision ? 'vision' : 'text', {
+    messages,
+    max_tokens: 128,
+    temperature: 0.1,
   })
 
   if (!res.ok) {
@@ -462,27 +612,22 @@ export async function suggestReceiptGenericos(
   const listText = lines.map((l) => `- id=${l.id}: ${l.name}`).join('\n')
 
   try {
-    const res = await fetch(AI_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: TEXT_MODEL,
-        messages: [
-          {
-            role: 'system',
-            content: `És um assistente de despensa em Português (Portugal). Dado nomes de produtos de talão de supermercado (SKUs longos), sugere um nome genérico curto da família (ex: "Cogumelos Continente Laminados 250g" → "Cogumelos").
+    const res = await chatCompletion('text', {
+      messages: [
+        {
+          role: 'system',
+          content: `És um assistente de despensa em Português (Portugal). Dado nomes de produtos de talão de supermercado (SKUs longos), sugere um nome genérico curto da família (ex: "Cogumelos Continente Laminados 250g" → "Cogumelos").
 
 Devolve APENAS JSON válido: um objecto { "<id>": "<genérico>", ... } com uma entrada por id.
 Sem explicações. Preferir nomes já usados quando forem uma boa correspondência.`,
-          },
-          {
-            role: 'user',
-            content: `Linhas do talão:\n${listText}${knownText}`,
-          },
-        ],
-        max_tokens: 512,
-        temperature: 0.2,
-      }),
+        },
+        {
+          role: 'user',
+          content: `Linhas do talão:\n${listText}${knownText}`,
+        },
+      ],
+      max_tokens: 512,
+      temperature: 0.2,
     })
 
     if (!res.ok) return {}
@@ -582,12 +727,9 @@ export async function matchReceiptLinesToPantry(
   const onAbort = () => controller.abort()
   signal?.addEventListener('abort', onAbort)
   try {
-    const res = await fetch(AI_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: TEXT_MODEL,
+    const res = await chatCompletion(
+      'text',
+      {
         messages: [
           {
             role: 'system',
@@ -608,8 +750,9 @@ Devolve APENAS JSON válido: um objecto { "<id da linha>": { "p": <id do produto
         temperature: 0,
         // Same as the list mapping: the default model "thinks" first and can use the whole budget on it.
         reasoning: { enabled: false },
-      }),
-    })
+      },
+      controller.signal
+    )
     if (!res.ok) return {}
     const data = await res.json()
     const content = data.choices?.[0]?.message?.content
@@ -670,12 +813,9 @@ export async function mapReceiptLinesToList(
   const onAbort = () => controller.abort()
   signal?.addEventListener('abort', onAbort)
   try {
-    const res = await fetch(AI_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: TEXT_MODEL,
+    const res = await chatCompletion(
+      'text',
+      {
         messages: [
           {
             role: 'system',
@@ -696,8 +836,9 @@ Devolve APENAS JSON válido: um objecto { "<id da linha>": <número do item>|nul
         // answer (finish_reason "length"). The mapping is simple enough to answer straight away:
         // same answers, 0.7 s instead of 7-11 s.
         reasoning: { enabled: false },
-      }),
-    })
+      },
+      controller.signal
+    )
     if (!res.ok) return {}
     const data = await res.json()
     const content = data.choices?.[0]?.message?.content

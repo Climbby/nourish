@@ -90,7 +90,7 @@ fallback. The proxy already injects the key server-side; the phone never holds i
 
 ## Model & cost
 
-Start with `VITE_OPENROUTER_VISION_MODEL` (default `google/gemini-2.5-flash`) —
+Start with `VITE_OPENROUTER_VISION_MODEL` (default `anthropic/claude-haiku-5.5`, with automatic fallbacks, see `src/api/ai.ts`) —
 strong, cheap, already configured. If accuracy on real receipts isn't enough, bump
 to a stronger vision model via the same env var (no code change).
 
