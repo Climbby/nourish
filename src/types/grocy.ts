@@ -64,15 +64,6 @@ export interface AddStockOptions {
   shopping_location_id?: number
 }
 
-export interface ShoppingListItem {
-  id: number
-  /** Null / 0 = free-text row (`note` holds the name). */
-  product_id: number | null
-  amount: number
-  note: string | null
-  done: number
-}
-
 export interface QuantityUnit {
   id: number
   name: string

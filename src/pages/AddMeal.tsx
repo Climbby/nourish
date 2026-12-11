@@ -112,12 +112,11 @@ export function AddMeal() {
   const [carbs, setCarbs] = useState('')
   const [fat, setFat] = useState('')
   const [category, setCategory] = useState(() => {
-    if (typeParam === 'completa') return 'Completa'
-    if (typeParam === 'ligeira') return 'Ligeira'
     // Parts of a meal — a soup earns the full form; the rest usually come from
     // a single product, but the form stays open to them.
     if (isPartRole(typeParam)) return CATEGORY_FOR_ROLE[typeParam]
-    return ''
+    // Nourish is Completa-only: new meals are always Completa.
+    return 'Completa'
   })
   const [origin, setOrigin] = useState<MealOrigin>('supermercado')
   const originTouchedRef = useRef(false)

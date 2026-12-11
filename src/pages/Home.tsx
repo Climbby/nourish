@@ -7,8 +7,6 @@ import { Checkbox } from '../components/Checkbox'
 import { ConnectionError } from '../components/ConnectionError'
 import { Spinner } from '../components/Spinner'
 import { BottomNav } from '../components/BottomNav'
-import { HistoryButton } from '../components/HistoryButton'
-import { ShoppingListButton, ShoppingListSheet } from '../components/ShoppingListSheet'
 import { useDisplayPrefs } from '../hooks/useDisplayPrefs'
 import { useFavourites } from '../hooks/useFavourites'
 import { useMealAccessOrder } from '../hooks/useMealAccessOrder'
@@ -35,26 +33,14 @@ import { asCoords, fetchHomeCoords, type HomeCoords } from '../utils/homeCoords'
 import type { NavigationFeedback, NavigationFeedbackState } from '../utils/navigationFeedback'
 import { rememberNavPath } from '../utils/navMemory'
 
-type Filter = 'completa' | 'ligeira'
-type OriginFilter = 'all' | MealOrigin
+type OriginFilter = MealOrigin
 
-const FILTERS: { key: Filter; label: string }[] = [
-  { key: 'completa', label: 'Completa' },
-  { key: 'ligeira', label: 'Ligeira' },
-]
+/** Cozinha / Restaurante — the only two ways to browse meals. */
+const ORIGIN_FILTERS: { key: OriginFilter; label: string }[] = MEAL_ORIGINS
 
-const ORIGIN_FILTERS: { key: OriginFilter; label: string }[] = [
-  ...MEAL_ORIGINS,
-  { key: 'all', label: 'Todas' },
-]
-
-function parseFilter(raw: string | null): Filter {
-  return raw === 'ligeira' ? 'ligeira' : 'completa'
-}
-
+/** Anything but `restaurante` (including old `?origem=all` links) means Cozinha. */
 function parseOriginFilter(raw: string | null): OriginFilter {
-  if (raw === 'all' || raw === 'restaurante') return raw
-  return 'supermercado'
+  return raw === 'restaurante' ? 'restaurante' : 'supermercado'
 }
 
 function SearchIcon() {
@@ -126,12 +112,6 @@ export function Home() {
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [searchParams, setSearchParams] = useSearchParams()
-  const activeFilter = parseFilter(searchParams.get('filter'))
-  const setActiveFilter = (f: Filter) => {
-    const next = new URLSearchParams(searchParams)
-    next.set('filter', f)
-    setSearchParams(next, { replace: true })
-  }
   const originFilter = parseOriginFilter(searchParams.get('origem'))
   const setOriginFilter = (o: OriginFilter) => {
     const next = new URLSearchParams(searchParams)
@@ -146,8 +126,6 @@ export function Home() {
   const [verificationFilters, setVerificationFilters] = useState<Set<VerificationFilterKey>>(new Set())
   const [favouritesOnly, setFavouritesOnly] = useState(false)
   const [withImageOnly, setWithImageOnly] = useState(false)
-  const [showShoppingList, setShowShoppingList] = useState(false)
-  const [shoppingListCount, setShoppingListCount] = useState(0)
   const [feedback, setFeedback] = useState<NavigationFeedback | null>(null)
   const [homeCoords, setHomeCoords] = useState<HomeCoords | null>(null)
   const filterRef = useRef<HTMLDivElement>(null)
@@ -218,19 +196,6 @@ export function Home() {
   const mealsFiltersActive =
     favouritesOnly || withImageOnly || verificationFilters.size > 0
 
-  const refreshShoppingListCount = useCallback(() => {
-    grocy
-      .getShoppingList()
-      .then((list) => setShoppingListCount(list.filter((i) => !i.done).length))
-      .catch(() => {
-        /* badge stays stale */
-      })
-  }, [])
-
-  useEffect(() => {
-    refreshShoppingListCount()
-  }, [refreshShoppingListCount])
-
   const retryLoadRecipes = useCallback(() => {
     setLoading(true)
     setError(null)
@@ -254,12 +219,6 @@ export function Home() {
     const timeout = window.setTimeout(() => setFeedback(null), 3000)
     return () => window.clearTimeout(timeout)
   }, [location.pathname, location.search, location.state, navigate])
-
-  function handleRecipeLogged(recipeId: number, description: string) {
-    setRecipes((prev) =>
-      prev.map((r) => (r.id === recipeId ? { ...r, description } : r))
-    )
-  }
 
   const legacyPhotoCount = recipes.filter(
     (r) => r.picture_file_name && !grocy.isWebP(r.picture_file_name)
@@ -293,9 +252,9 @@ export function Home() {
       const parsed = parsedById.get(r.id)!
       if (query && !mealMatchesSearch(r.name, parsed.origin, parsed.location, query)) return false
       if (favouritesOnly && !favourites.has(r.id)) return false
-      if (activeFilter === 'completa' && parsed.category !== 'Completa') return false
-      if (activeFilter === 'ligeira' && parsed.category !== 'Ligeira') return false
-      if (originFilter !== 'all' && resolveMealOrigin(parsed.origin) !== originFilter) return false
+      // Completa-only: recipes still tagged Ligeira in Grocy stay hidden.
+      if (parsed.category !== 'Completa') return false
+      if (resolveMealOrigin(parsed.origin) !== originFilter) return false
       if (!mealMatchesVerificationFilters(parsed, verificationFilters)) return false
       if ((prefs.hideProductsWithoutImage || withImageOnly) && !r.picture_file_name) return false
       return true
@@ -307,7 +266,6 @@ export function Home() {
     favouritesOnly,
     favourites,
     parsedById,
-    activeFilter,
     originFilter,
     verificationFilters,
     prefs.hideProductsWithoutImage,
@@ -327,11 +285,6 @@ export function Home() {
           <div className="flex-1 min-w-0">
             <h1 className="text-2xl font-bold text-nourish-text leading-none">Nourish</h1>
           </div>
-          <ShoppingListButton
-            count={shoppingListCount}
-            onClick={() => setShowShoppingList(true)}
-          />
-          <HistoryButton />
         </div>
 
         {feedback && (
@@ -366,12 +319,14 @@ export function Home() {
 
         <div className="flex items-center gap-2">
           <div className="flex gap-2 overflow-x-auto pb-0.5 flex-1 min-w-0" style={{ scrollbarWidth: 'none' }}>
-            {FILTERS.map(({ key, label }) => (
+            {ORIGIN_FILTERS.map(({ key, label }) => (
               <button
                 key={key}
-                onClick={() => setActiveFilter(key)}
-                className={`flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors focus:outline-none ${
-                  activeFilter === key
+                type="button"
+                onClick={() => setOriginFilter(key)}
+                aria-pressed={originFilter === key}
+                className={`flex-shrink-0 px-4 py-1.5 rounded-full text-sm font-semibold transition-colors focus:outline-none ${
+                  originFilter === key
                     ? 'bg-nourish-primary text-nourish-on-primary'
                     : 'bg-nourish-surface-high text-nourish-text-dim border border-nourish-border'
                 }`}
@@ -497,22 +452,6 @@ export function Home() {
           </div>
         </div>
 
-        <div className="flex gap-2 overflow-x-auto mt-2 pb-0.5" style={{ scrollbarWidth: 'none' }}>
-          {ORIGIN_FILTERS.map(({ key, label }) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setOriginFilter(key)}
-              className={`flex-shrink-0 px-3 py-1 rounded-full text-xs font-semibold transition-colors focus:outline-none ${
-                originFilter === key
-                  ? 'bg-nourish-primary/20 text-nourish-primary border border-nourish-primary/40'
-                  : 'bg-nourish-surface text-nourish-text-dim border border-nourish-border'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
       </header>
 
       {!loading && legacyPhotoCount > 0 && (
@@ -558,16 +497,9 @@ export function Home() {
             recipes={filtered}
             view={prefs.mealListView}
             showPortions={prefs.showMealPortions}
-            onLogged={handleRecipeLogged}
           />
         )}
       </main>
-
-      <ShoppingListSheet
-        open={showShoppingList}
-        onClose={() => setShowShoppingList(false)}
-        onListChange={refreshShoppingListCount}
-      />
 
       <BottomNav />
     </div>

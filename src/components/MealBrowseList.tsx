@@ -17,10 +17,9 @@ interface Props {
   recipes: Recipe[]
   view: MealListView
   showPortions?: boolean
-  onLogged?: (recipeId: number, description: string) => void
 }
 
-export function MealBrowseList({ recipes, view, showPortions, onLogged }: Props) {
+export function MealBrowseList({ recipes, view, showPortions }: Props) {
   const navigate = useNavigate()
   const ordered = useMemo(() => sortPhotosFirst(recipes), [recipes])
   const resetKey = useMemo(() => recipes.map((r) => r.id).join(','), [recipes])
@@ -39,23 +38,14 @@ export function MealBrowseList({ recipes, view, showPortions, onLogged }: Props)
           <ul className="bg-nourish-surface border border-nourish-border rounded-xl overflow-hidden divide-y divide-nourish-border/60">
             {withPhoto.map((r) => (
               <li key={r.id}>
-                <MealListRow
-                  recipe={r}
-                  onClick={() => navigate(`/meal/${r.id}`)}
-                  onLogged={onLogged}
-                />
+                <MealListRow recipe={r} onClick={() => navigate(`/meal/${r.id}`)} />
               </li>
             ))}
           </ul>
         ) : (
           <div className="grid grid-cols-2 gap-3">
             {withPhoto.map((r) => (
-              <MealCard
-                key={r.id}
-                recipe={r}
-                showPortions={showPortions}
-                onLogged={onLogged}
-              />
+              <MealCard key={r.id} recipe={r} showPortions={showPortions} />
             ))}
           </div>
         ))}

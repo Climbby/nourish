@@ -1386,10 +1386,10 @@ export function ReceiptScanPage() {
             )}
             <button
               type="button"
-              onClick={() => navigate('/history?tab=supermarket')}
+              onClick={() => navigate('/meals')}
               className="w-full py-3.5 rounded-xl font-semibold text-nourish-on-primary bg-nourish-primary"
             >
-              Ver historial
+              Voltar às refeições
             </button>
             <button
               type="button"

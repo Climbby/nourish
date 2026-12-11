@@ -6,7 +6,6 @@ import type {
   QuantityUnit,
   Recipe,
   RecipeIngredient,
-  ShoppingListItem,
   StockItem,
   StockLogEntry,
 } from '../types/grocy'
@@ -231,32 +230,6 @@ export const grocy = {
     apiFetch<void>(`/stock/transactions/${transactionId}/undo`, { method: 'POST' }),
 
   getAllStockLog: () => apiFetch<StockLogEntry[]>('/objects/stock_log'),
-
-  getShoppingList: () => apiFetch<ShoppingListItem[]>('/objects/shopping_list'),
-
-  addToShoppingList: (productId: number, amount: number) =>
-    apiFetch<{ created_object_id: number }>('/objects/shopping_list', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ product_id: productId, amount }),
-    }),
-
-  addFreeTextToShoppingList: (note: string, amount = 1) =>
-    apiFetch<{ created_object_id: number }>('/objects/shopping_list', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ product_id: null, amount, note }),
-    }),
-
-  removeFromShoppingList: (id: number) =>
-    apiFetch<void>(`/objects/shopping_list/${id}`, { method: 'DELETE' }),
-
-  markShoppingListDone: (item: ShoppingListItem) =>
-    apiFetch<void>(`/objects/shopping_list/${item.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...item, done: 1 }),
-    }),
 
   async migratePhotosToWebP(
     recipes: Recipe[],

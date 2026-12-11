@@ -23,7 +23,7 @@ const recipe = (id: number, category: string, pic: string | null): Recipe => ({
 })
 
 describe('loadAddMenuPreviews', () => {
-  it('returns up to 3 recent thumbs per category', async () => {
+  it('returns up to 3 recent Completa thumbs, ignoring Ligeira', async () => {
     vi.mocked(grocy.getRecipes).mockResolvedValue([
       recipe(1, 'Completa', 'a.jpg'),
       recipe(2, 'Completa', 'b.jpg'),
@@ -33,7 +33,6 @@ describe('loadAddMenuPreviews', () => {
       recipe(6, 'Ligeira', null),
     ])
     const previews = await loadAddMenuPreviews()
-    expect(previews.completa).toEqual(['/recipe/d.jpg', '/recipe/c.jpg', '/recipe/b.jpg'])
-    expect(previews.ligeira).toEqual(['/recipe/e.jpg'])
+    expect(previews.meal).toEqual(['/recipe/d.jpg', '/recipe/c.jpg', '/recipe/b.jpg'])
   })
 })

@@ -5,7 +5,7 @@ import { HelpInfo } from '../components/HelpInfo'
 import { Spinner } from '../components/Spinner'
 import { loadAddMenuPreviews, type AddMenuPreviews } from '../utils/addMenuPreviews'
 
-type AddType = 'completa' | 'ligeira' | 'receipt'
+type AddType = 'meal' | 'receipt'
 
 const OPTIONS: {
   type: AddType
@@ -18,18 +18,11 @@ const OPTIONS: {
   tint: string
 }[] = [
   {
-    type: 'completa',
-    label: 'Refeição\ncompleta',
+    type: 'meal',
+    label: 'Refeição',
     desc: 'Almoço, jantar ou prato principal',
-    previewKey: 'completa',
+    previewKey: 'meal',
     tint: 'bg-emerald-950',
-  },
-  {
-    type: 'ligeira',
-    label: 'Refeição\nligeira',
-    desc: 'Snack, petisco ou lanche',
-    previewKey: 'ligeira',
-    tint: 'bg-amber-950',
   },
   {
     type: 'receipt',
@@ -92,7 +85,7 @@ export function AddMenu() {
 
   function go(type: AddType) {
     if (type === 'receipt') navigate('/receipt')
-    else navigate(`/add?type=${type}`)
+    else navigate('/add')
   }
 
   return (
@@ -123,7 +116,7 @@ export function AddMenu() {
               key={type}
               label={label}
               tint={tint}
-              wide={type === 'receipt'}
+              wide
               imageUrl={imageUrl ?? (previewKey ? previews[previewKey][0] : undefined)}
               onClick={() => go(type)}
             />

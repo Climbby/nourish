@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { Recipe } from '../types/grocy'
 import { grocy } from '../api/grocy'
@@ -6,23 +6,18 @@ import { useShowPrices } from '../hooks/useDisplayPrefs'
 import { useShowNutrition } from '../hooks/useShowNutrition'
 import { parseDescription } from '../utils/parseDescription'
 import { eatOutRestaurantName, resolveMealOrigin } from '../utils/mealOrigin'
-import { logMealConsumption } from '../utils/logMealConsumption'
 import { VerifiedBadge } from './VerifiedBadge'
 
 interface Props {
   recipe: Recipe
   showPortions?: boolean
-  onLogged?: (recipeId: number, description: string) => void
 }
 
-export function MealCard({ recipe, showPortions, onLogged }: Props) {
+export function MealCard({ recipe, showPortions }: Props) {
   const navigate = useNavigate()
   const showNutrition = useShowNutrition()
   const showPrices = useShowPrices()
   const [imgError, setImgError] = useState(false)
-  const [logging, setLogging] = useState(false)
-  const [logged, setLogged] = useState(false)
-  const [logError, setLogError] = useState(false)
   const { nutrition, price, portions, verified, location, origin } = parseDescription(
     recipe.description ?? ''
   )
@@ -30,24 +25,6 @@ export function MealCard({ recipe, showPortions, onLogged }: Props) {
   const showMacros = showNutrition && nutrition
   const showPrice = showPrices && price !== null
   const restaurant = eatOutRestaurantName(resolveMealOrigin(origin), location)
-
-  async function handleComi(e: MouseEvent) {
-    e.stopPropagation()
-    if (logging || logged) return
-    setLogging(true)
-    setLogError(false)
-    try {
-      const { description } = await logMealConsumption(recipe.id, recipe.description ?? '')
-      onLogged?.(recipe.id, description)
-      setLogged(true)
-      setTimeout(() => setLogged(false), 2500)
-    } catch {
-      setLogError(true)
-      setTimeout(() => setLogError(false), 2500)
-    } finally {
-      setLogging(false)
-    }
-  }
 
   return (
     <div className="bg-nourish-surface rounded-2xl overflow-hidden border border-nourish-border text-left w-full h-full flex flex-col">
@@ -112,16 +89,6 @@ export function MealCard({ recipe, showPortions, onLogged }: Props) {
         </div>
       </button>
 
-      <div className="px-3 pb-3">
-        <button
-          type="button"
-          onClick={handleComi}
-          disabled={logging || logged}
-          className="w-full py-2 rounded-xl bg-nourish-primary text-nourish-on-primary text-xs font-semibold active:opacity-90 disabled:opacity-70 focus:outline-none focus:ring-2 focus:ring-nourish-primary focus:ring-offset-1 focus:ring-offset-nourish-surface"
-        >
-          {logged ? 'Registado ✓' : logging ? '…' : logError ? 'Erro' : 'Comi'}
-        </button>
-      </div>
     </div>
   )
 }

@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Nourish** — a mobile-first meal tracker PWA built on top of Grocy as its backend/database. The custom UI handles meal browsing, receipt scanning, recipe display, meal logging, and creation while Grocy handles all persistence via REST API.
 
-**Shopping lives in Markety** (`~/projects/markety`, same CT117): the shopping list, supermarket arrival push, and (being moved over) visits, trip/fuel costs, supermarket management, receipts and prices. Don't build new shopping features here. Nourish keeps *writing* to Grocy's `shopping_list` (the Compras button on the meals page, and the homelab low-stock check); Markety shows it. The weekly planner and the Despensa tab were removed in Dec 2026. See `~/projects/markety/DESIGN.md` for what moves when.
+**Shopping lives in Markety** (`~/projects/markety`, same CT117): the shopping list, supermarket arrival push, and (being moved over) visits, trip/fuel costs, supermarket management, receipts and prices. Don't build new shopping features here. Nourish no longer has a shopping list UI (the Compras button was removed in Dec 2026); only the homelab low-stock check still writes to Grocy's `shopping_list`, and Markety shows it. The weekly planner, the Despensa tab, the History page, the "Comi" meal logging and the Completa/Ligeira distinction were also removed in Dec 2026: Nourish is Completa-only, recipes still tagged `Ligeira` in Grocy are hidden from the meals list, and the meals page is a Cozinha / Restaurante switch (old `?origem=all` and `?filter=` links fall back to Cozinha). Grocy's `meal_plan` data is left untouched (Profile stats still read it). See `~/projects/markety/DESIGN.md` for what moves when.
 
 ## Commands
 
@@ -24,7 +24,7 @@ Copy `.env.example` to `.env` and fill in `GROCY_API_KEY`, `GROCY_HOST`, and Gro
 
 ### Stack
 - **React 18 + TypeScript** via Vite 5
-- **React Router v6** — routes (unknown paths redirect to `/meals`): `/`, `/add`, `/meal/:id`, `/meal/:id/edit`, `/favourites`, `/history`, `/add-product`
+- **React Router v6** — routes (unknown paths redirect to `/meals`): `/`, `/add`, `/meal/:id`, `/meal/:id/edit`, `/favourites`, `/add-product`
 - **Tailwind CSS 3** — mobile-first, single-column container capped at `max-w-sm`
 - **vite-plugin-pwa** — offline shell + image caching
 - **Grocy** — sole backend; all data lives there (host configured via `GROCY_HOST`)
@@ -60,11 +60,10 @@ Grocy endpoints used:
 | GET | `/api/objects/recipes_pos` | Recipe ingredients (filter by `recipe_id`) |
 | GET/POST/PUT | `/api/objects/products` | Products |
 | GET | `/api/objects/quantity_units` | Unit labels |
-| GET/POST/DELETE | `/api/objects/meal_plan` | Meal history |
+| GET | `/api/objects/meal_plan` | Past meal log (read-only; feeds Profile stats) |
 | GET | `/api/objects/stock_log` | Stock consumption analytics |
 | GET | `/api/stock` | Current stock levels |
 | POST | `/api/stock/products/{id}/add\|consume` | Adjust stock |
-| GET/POST | `/api/objects/shopping_list` | Shopping list |
 | PUT | `/api/files/recipepictures/{filename}` | Upload recipe photo |
 | PUT | `/api/files/productpictures/{filename}` | Upload product photo |
 
@@ -111,7 +110,7 @@ Cantina do ISCTE
 40.114,-8.499
 ```
 
-`parseDescription` / `buildDescription` handle encode/decode. Portions are decremented on meal log (with rollback on failure) and incremented via "Preparar refeição".
+`parseDescription` / `buildDescription` handle encode/decode. Portions are incremented via "Preparar refeição".
 
 `buildDescription` takes a single `BuildDescriptionInput` options object — not positional args.
 
@@ -119,7 +118,7 @@ Cantina do ISCTE
 
 **`[Tempo]`** is cook time in minutes — an estimate to be replaced by the real measured time. **`[Notas]`** is free text that accumulates as a recipe gets repeated.
 
-**`[Origem]`** is `supermercado` (home cooking) or `restaurante` (eat-out). **`[Local]`** is the restaurant name for eat-out meals — that is the display identity on cards, detail, and History (not reverse-geocoded locality). **`[Coords]`** is optional GPS used only to sort Fora meals by distance; it is not shown in the UI.
+**`[Origem]`** is `supermercado` (home cooking) or `restaurante` (eat-out). **`[Local]`** is the restaurant name for eat-out meals — that is the display identity on cards and detail (not reverse-geocoded locality). **`[Coords]`** is optional GPS used only to sort Fora meals by distance; it is not shown in the UI.
 
 ### Product nutrition
 
