@@ -208,7 +208,9 @@ describe('self-healing fallback', () => {
     mockFetch(() => answer('[]'))
     vi.advanceTimersByTime(25 * 60 * 60 * 1000)
     await extractIngredientNamesFromSteps('cozer o atum com massa')
-    expect(calls[0].body.models).toEqual(DEFAULT_TEXT_MODELS)
+    expect(calls[0].body.models).toEqual(
+      resolveModelList(import.meta.env.VITE_OPENROUTER_TEXT_MODEL, DEFAULT_TEXT_MODELS)
+    )
   })
 
   it('replaces a cached list that has died too', async () => {
