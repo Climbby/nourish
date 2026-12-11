@@ -3,6 +3,8 @@
  * Profile-scoped localStorage; keeps the last MAX_DRAFTS entries.
  */
 
+import type { Product } from '../../types/grocy'
+import { getGenericoFromDesc } from '../../utils/despensaAnalytics'
 import { profileScopedKey } from '../../utils/householdProfiles'
 import type { ReceiptStore, ReviewLine } from './types'
 import { normalizeReviewLine } from './types'
@@ -132,6 +134,23 @@ export function newReceiptDraftId(): string {
     return crypto.randomUUID()
   }
   return `draft-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
+}
+
+/**
+ * Drafts saved before generic-first review point at a product but often carry no generic name: take
+ * the product's [Generico]. Returns the same array when nothing needed filling.
+ */
+export function hydrateDraftGenericos(lines: ReviewLine[], products: readonly Product[]): ReviewLine[] {
+  const byId = new Map(products.map((p) => [p.id, p]))
+  let changed = false
+  const next = lines.map((l) => {
+    if (l.generico.trim() || l.productId == null) return l
+    const generico = getGenericoFromDesc(byId.get(l.productId)?.description ?? null)
+    if (!generico) return l
+    changed = true
+    return { ...l, generico, genericoChoice: 'generic' as const }
+  })
+  return changed ? next : lines
 }
 
 export function draftLineCount(draft: ReceiptDraft): number {

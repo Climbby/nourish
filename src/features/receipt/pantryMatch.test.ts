@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { parsePantryMatches } from '../../api/ai'
 import type { Product } from '../../types/grocy'
-import { buildReviewLines, chooseProduct } from './buildReviewLines'
+import { buildReviewLines } from './buildReviewLines'
 import { cleanListItemName, familyForListItem, type TripContext } from './marketyTrip'
 import { coverage, words } from './matchProduct'
 import { buildPantryCatalog } from './pantryCatalog'
@@ -101,43 +101,6 @@ describe('the AI answer in the review lines', () => {
   const milk15 = prod(2, 'Leite UHT Meio Gordo Continente 1L', 'Leite')
   const rice = prod(3, 'Arroz Agulha Cigala 1kg')
   const pantry = [milk35, milk15, rice]
-
-  it('picks the product the AI named', () => {
-    const c = chooseProduct('LEITE UHT MG CNT 1L 1,5%', pantry, null, undefined, null, { productId: 2, family: 'Leite' })
-    expect(c.productId).toBe(2)
-  })
-
-  it('ignores a product id that is not in the pantry', () => {
-    const c = chooseProduct('XYZ', pantry, null, undefined, null, { productId: 99, family: null })
-    expect(c.productId).toBeNull()
-  })
-
-  it('a saved pairing still wins over the AI', () => {
-    const c = chooseProduct('LEITE UHT', pantry, 1, undefined, null, { productId: 2, family: 'Leite' })
-    expect(c.productId).toBe(1)
-    expect(c.origin).toBe('alias')
-  })
-
-  it('when the AI says "another variant", a family-word match does not silently pick one milk', () => {
-    // No AI: "leite" is the family label of both milks, so one of them is picked without asking.
-    const before = chooseProduct('LEITE MAGRO 0,5% 1L', pantry, null)
-    expect(before.productId).not.toBeNull()
-    // With the AI saying it is none of them: a new variant of the family, at most a suggestion.
-    const after = chooseProduct('LEITE MAGRO 0,5% 1L', pantry, null, undefined, null, { productId: null, family: 'Leite' })
-    expect(after.productId).toBeNull()
-  })
-
-  it('keeps old behaviour for a line the AI said nothing about', () => {
-    const c = chooseProduct('ARROZ AGULHA CIGALA 1KG', pantry, null)
-    expect(c.productId).toBe(3)
-    const same = chooseProduct('ARROZ AGULHA CIGALA 1KG', pantry, null, undefined, null, undefined)
-    expect(same.productId).toBe(3)
-  })
-
-  it('a near-identical product name still wins when the AI named no product', () => {
-    const c = chooseProduct('ARROZ AGULHA CIGALA 1KG', pantry, null, undefined, null, { productId: null, family: 'Arroz' })
-    expect(c.productId).toBe(3)
-  })
 
   it('prefills the AI family on a new product, ready to save', () => {
     const [row] = buildReviewLines([line('LEITE MAGRO CNT 1L 0,5%')], pantry, [], undefined, {

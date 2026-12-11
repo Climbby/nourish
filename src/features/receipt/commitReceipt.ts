@@ -5,14 +5,14 @@ import {
   buildDespensaDescription,
   getBuyAmountFromDesc,
   getGenericoFromDesc,
-  getNomeCurtoFromDesc,
   getPriceFromDesc,
   getUnitGramsFromDesc,
   inferUnitGramsFromNames,
 } from '../../utils/despensaAnalytics'
+import { canonicalizeGenerico, listActiveGenericos } from '../../utils/genericoSuggestions'
 import { parseVerifiedFields } from '../../utils/verification'
 import { normalizeReceiptName } from './parsers/utils'
-import { getAliasProductId, setAlias } from './receiptAliases'
+import { getExactAliasProductId, setAlias } from './receiptAliases'
 import { syncReceiptIgnoreFromReview } from './receiptIgnore'
 import { isActiveProduct, receiptProducts } from './receiptProducts'
 import type { ReviewLine } from './types'
@@ -41,20 +41,23 @@ function lineUnitGrams(line: ReviewLine): number | null {
   return inferUnitGramsFromNames(line.receiptLine.name, line.productName)
 }
 
-function lineGenerico(line: ReviewLine): string | null {
-  const g = line.generico?.trim()
-  return g || null
-}
-
 async function createSkuProduct(
   receiptName: string,
   line: ReviewLine,
+  generico: string,
   storeLabel?: string | null
-): Promise<number> {
+): Promise<{ id: number; description: string }> {
   const unitPrice = lineUnitPrice(line)
   const buyAmount =
     Number.isInteger(line.stockAmount) && line.stockAmount >= 1 ? line.stockAmount : 1
-  const generico = lineGenerico(line)
+  const description = buildDespensaDescription(buyAmount, unitPrice, {
+    verified: unitPrice != null ? new Set(['preco']) : new Set(),
+    storeLabel,
+    priceUnit: linePriceUnit(line),
+    generico,
+    nomeCurto: generico,
+    unitGrams: lineUnitGrams(line),
+  })
 
   const result = await grocy.createProduct({
     name: receiptName,
@@ -68,22 +71,19 @@ async function createSkuProduct(
     active: 1,
     quick_consume_amount: 1,
     default_best_before_days: 0,
-    description: buildDespensaDescription(buyAmount, unitPrice, {
-      verified: unitPrice != null ? new Set(['preco']) : new Set(),
-      storeLabel,
-      priceUnit: linePriceUnit(line),
-      generico,
-      nomeCurto: generico,
-      unitGrams: lineUnitGrams(line),
-    }),
+    description,
   })
-  return result.created_object_id
+  return { id: result.created_object_id, description }
 }
 
-/** Persist receipt unit price + store + user's chosen [Generico] on an existing SKU product. */
+/**
+ * Persist receipt unit price + store on an existing SKU product. Its [Generico] is only written when
+ * it had none, or the user picked or confirmed one on this line. [NomeCurto] is never touched.
+ */
 async function syncProductFromReceipt(
   productId: number,
   line: ReviewLine,
+  generico: string,
   storeLabel?: string | null
 ): Promise<void> {
   const prod = await grocy.getProduct(productId)
@@ -92,13 +92,7 @@ async function syncProductFromReceipt(
   const verified = parseVerifiedFields(prod.description)
   if (unitPrice != null) verified.add('preco')
   const existingGen = getGenericoFromDesc(prod.description)
-  const fromLine = lineGenerico(line)
-  const generico = fromLine ?? existingGen
-  const existingNomeCurto = getNomeCurtoFromDesc(prod.description)
-  const nomeCurto =
-    fromLine && (!existingNomeCurto || existingNomeCurto === existingGen)
-      ? fromLine
-      : undefined
+  const replaceGen = Boolean(generico) && (!existingGen || line.nameOrigin === 'manual')
   const unitGrams = getUnitGramsFromDesc(prod.description) ?? lineUnitGrams(line)
   await grocy.updateProduct(productId, {
     description: buildDespensaDescription(buyAmount, unitPrice, {
@@ -106,8 +100,7 @@ async function syncProductFromReceipt(
       storeLabel,
       existingDescription: prod.description,
       priceUnit: linePriceUnit(line),
-      generico: generico ?? undefined,
-      nomeCurto,
+      generico: replaceGen ? generico : undefined,
       unitGrams: unitGrams ?? undefined,
     }),
   })
@@ -132,9 +125,16 @@ export async function commitReceiptLines(
   if (toCommit.length === 0) return { succeeded, failed, productIds }
 
   const storeLabel = opts?.storeLabel ?? null
-  const rawProducts =
-    opts?.products ??
-    receiptProducts(await grocy.getProducts(), grocyConfig.despensaGroupId)
+  // An empty list means "not loaded yet", never "empty pantry": matching against it would create a
+  // duplicate of every product. Ask Grocy, and save nothing if it cannot answer.
+  let rawProducts = opts?.products
+  if (!rawProducts || rawProducts.length === 0) {
+    try {
+      rawProducts = receiptProducts(await grocy.getProducts(), grocyConfig.despensaGroupId)
+    } catch {
+      throw new Error('Não foi possível carregar os produtos. Nada foi guardado, tenta de novo.')
+    }
+  }
   const activeProducts = rawProducts.filter(isActiveProduct)
   const activeIds = new Set(activeProducts.map((p) => p.id))
   const byId = new Map(activeProducts.map((p) => [p.id, p]))
@@ -144,6 +144,8 @@ export async function commitReceiptLines(
     if (norm && !byNormName.has(norm)) byNormName.set(norm, p)
   }
 
+  const knownGenericos = listActiveGenericos(activeProducts)
+
   for (const line of toCommit) {
     let productId: number | null = null
     let created = false
@@ -151,11 +153,20 @@ export async function commitReceiptLines(
       const receiptName = (line.receiptLine.name || line.productName).trim()
       if (!receiptName) throw new Error('Nome de produto em falta')
 
-      const aliasId = getAliasProductId(receiptName, activeIds)
+      // Which product gets written to: the one the line already points at (older drafts), else the
+      // pairing for this exact name, else a product with this exact name. Never a lookalike.
+      const aliasId = getExactAliasProductId(receiptName, activeIds)
       const normName = normalizeReceiptName(receiptName)
-      const exactMatch =
-        aliasId == null && normName ? byNormName.get(normName) : undefined
-      const matchedProduct = aliasId != null ? byId.get(aliasId) : exactMatch
+      const matchedProduct =
+        (line.productId != null ? byId.get(line.productId) : undefined) ??
+        (aliasId != null ? byId.get(aliasId) : undefined) ??
+        (normName ? byNormName.get(normName) : undefined)
+
+      const generico = canonicalizeGenerico(line.generico ?? '', knownGenericos)
+      if (!generico && !getGenericoFromDesc(matchedProduct?.description ?? null)) {
+        throw new Error(`${receiptName}: falta o nome genérico`)
+      }
+      if (generico && !knownGenericos.includes(generico)) knownGenericos.push(generico)
 
       let resolvedProductName = receiptName
       if (matchedProduct) {
@@ -163,12 +174,13 @@ export async function commitReceiptLines(
         resolvedProductName = matchedProduct.name
         created = false
       } else {
-        productId = await createSkuProduct(receiptName, line, storeLabel)
+        const sku = await createSkuProduct(receiptName, line, generico, storeLabel)
+        productId = sku.id
         created = true
         const stub: Product = {
           id: productId,
           name: receiptName,
-          description: null,
+          description: sku.description,
           product_group_id: grocyConfig.despensaGroupId,
           qu_id_stock: grocyConfig.defaultQuId,
           qu_id_purchase: grocyConfig.defaultQuId,
@@ -184,7 +196,7 @@ export async function commitReceiptLines(
       productIds.push({ lineId: line.id, productId, productName: resolvedProductName })
 
       if (!created) {
-        await syncProductFromReceipt(productId, line, storeLabel)
+        await syncProductFromReceipt(productId, line, generico, storeLabel)
       }
 
       await grocy.addStock(productId, line.stockAmount, {

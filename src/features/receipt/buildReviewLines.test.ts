@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Product } from '../../types/grocy'
-import { buildReviewLines, chooseProduct } from './buildReviewLines'
+import { buildReviewLines } from './buildReviewLines'
 import { setAlias } from './receiptAliases'
 import type { ReceiptLine } from './types'
 
@@ -43,50 +43,6 @@ describe('buildReviewLines ignore list', () => {
       []
     )
     expect(rows.map((r) => r.included)).toEqual([false, false, false, false, true])
-  })
-})
-
-describe('chooseProduct', () => {
-  const cookies = withFamily(1, 'Bolachas Maria Dinosaur 200g', 'Bolachas')
-  const detergent = withFamily(2, 'Detergente Roupa Skip 2L', 'Detergente roupa')
-  const all = [cookies, detergent]
-
-  it('takes the products the Markety list backs when the name says nothing', () => {
-    const c = chooseProduct('PAST ELITE CHOC', all, null, new Set([1]), 'Bolachas')
-    expect(c.productId).toBe(1)
-    expect(c.origin).toBe('fuzzy')
-  })
-
-  it('leaves an unclear line alone when nothing backs it (no silent guess)', () => {
-    const c = chooseProduct('DETERGENTE LOUCA', all, null)
-    expect(c.productId).toBeNull()
-    expect(c.suggestedProductId).toBe(2) // offered for one tap, not picked
-  })
-
-  it('does not pin a line the list explains onto a lookalike', () => {
-    const c = chooseProduct('DETERGENTE LOUCA', [detergent], null, new Set(), 'Bolachas')
-    expect(c.productId).toBeNull()
-    expect(c.suggestedProductId).toBeNull()
-  })
-
-  it('lets a near-identical product name win over the list', () => {
-    const c = chooseProduct('DETERGENTE ROUPA SKIP 2L', all, null, new Set([1]), 'Bolachas')
-    expect(c.productId).toBe(2)
-  })
-
-  it('always prefers a saved pairing', () => {
-    const c = chooseProduct('PAST ELITE CHOC', all, 2, new Set([1]), 'Bolachas')
-    expect(c.productId).toBe(2)
-    expect(c.origin).toBe('alias')
-  })
-
-  it('picks the best of several backed products, and none when none resembles the line', () => {
-    const a = withFamily(3, 'Bolachas de aveia', 'Bolachas')
-    const b = withFamily(4, 'Bolachas Maria', 'Bolachas')
-    const picked = chooseProduct('BOLACHAS MARIA CNT', [a, b], null, new Set([3, 4]), 'Bolachas')
-    expect(picked.productId).toBe(4)
-    const unclear = chooseProduct('XYZ QWE', [a, b], null, new Set([3, 4]), 'Bolachas')
-    expect(unclear.productId).toBeNull()
   })
 })
 
@@ -181,5 +137,36 @@ describe('buildReviewLines generic-first resolution', () => {
     expect(row.productId).toBe(12)
     expect(row.generico).toBe('Sumo')
     expect(row.nameOrigin).toBe('fuzzy')
+  })
+})
+
+describe('buildReviewLines only ties a line to a product on an exact match', () => {
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  const eight = withFamily(8, 'IOG MORANGO 8X', 'Iogurte')
+
+  it('borrows the generic of a lookalike pairing without selecting its product', () => {
+    setAlias('IOG MORANGO 8X', 8)
+    const [row] = buildReviewLines([line('IOG MORANGO 4X')], [eight], [])
+    expect(row.productId).toBeNull()
+    expect(row.generico).toBe('Iogurte')
+    expect(row.nameOrigin).toBe('fuzzy')
+  })
+
+  it('does not call a same-name match "alias" when no pairing was saved', () => {
+    const [row] = buildReviewLines([line('IOG MORANGO 8X')], [eight], [])
+    expect(row.productId).toBe(8)
+    expect(row.generico).toBe('Iogurte')
+    expect(row.nameOrigin).toBe('fuzzy')
+  })
+
+  it('writes an AI family the way the pantry already spells it', () => {
+    const water = withFamily(10, 'AGUA S/GAS CONTINENTE 6L', 'Água')
+    const [row] = buildReviewLines([line('LUSO 6X1.5L')], [water], [], undefined, {
+      0: { productId: null, family: 'AGUA ' },
+    })
+    expect(row.generico).toBe('Água')
   })
 })

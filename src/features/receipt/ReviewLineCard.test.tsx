@@ -2,7 +2,7 @@ import { renderToString } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { Product } from '../../types/grocy'
 import { listActiveGenericos } from '../../utils/genericoSuggestions'
-import { ReviewLineCard } from './ReviewLineCard'
+import { chosenGenericoPatch, ReviewLineCard, snapshotGenerico } from './ReviewLineCard'
 import type { ReviewLine } from './types'
 
 function sku(id: number, name: string, generico: string): Product {
@@ -93,5 +93,35 @@ describe('ReviewLineCard', () => {
     const text = html.replace(/<!-- -->/g, '')
     expect(text).toContain('<option value="Tallow" selected="">Tallow (novo)</option>')
     expect(text).toContain('Confirmar')
+  })
+})
+
+// No DOM in this test setup: these are the exact patches the card's Cancelar / Escape / OK send.
+describe('ReviewLineCard new generic', () => {
+  it('restores the previous generic and its "Sugestão" badge on cancel', () => {
+    const before = makeLine()
+    const saved = snapshotGenerico(before)
+    const typing: ReviewLine = { ...before, generico: 'Tal', nameOrigin: 'manual' }
+
+    const restored = { ...typing, ...saved }
+
+    expect(restored).toEqual(before)
+    const html = renderToString(
+      <ReviewLineCard line={restored} knownGenericos={['Água']} onUpdate={() => {}} />
+    )
+    expect(html).toContain('Sugestão')
+  })
+
+  it('writes a typed "agua " as the known "Água"', () => {
+    expect(chosenGenericoPatch('agua ', ['Água', 'Cogumelos'])).toEqual({
+      generico: 'Água',
+      genericoChoice: 'generic',
+      nameOrigin: 'manual',
+    })
+  })
+
+  it('keeps a really new name, tidied, and leaves blank as pending', () => {
+    expect(chosenGenericoPatch('  Água  com gás ', ['Água']).generico).toBe('Água com gás')
+    expect(chosenGenericoPatch('   ', ['Água']).genericoChoice).toBe('pending')
   })
 })

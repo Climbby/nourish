@@ -21,6 +21,17 @@ function normalizeKey(s: string): string {
   return normalizeGenericoKey(s)
 }
 
+/**
+ * The way to write a generic name: trimmed, and spelled like the pantry already spells it when it
+ * is the same word without accents or capitals ("agua " → "Água"), so one family never splits in two.
+ */
+export function canonicalizeGenerico(raw: string, knownGenericos: readonly string[]): string {
+  const cleaned = raw.trim().replace(/\s+/g, ' ')
+  if (!cleaned) return ''
+  const key = normalizeKey(cleaned)
+  return knownGenericos.find((g) => normalizeKey(g) === key) ?? cleaned
+}
+
 function tokenSet(s: string): Set<string> {
   return new Set(
     normalizeKey(s)

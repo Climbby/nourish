@@ -606,7 +606,7 @@ export async function suggestReceiptGenericos(
 
   const knownText =
     knownGenericos.length > 0
-      ? `\nFamílias já usadas na despensa (prefere estas quando fizer sentido):\n${knownGenericos.slice(0, 40).join(', ')}`
+      ? `\nFamílias já usadas na despensa (prefere estas quando fizer sentido):\n${knownGenericos.join(', ')}`
       : ''
 
   const listText = lines.map((l) => `- id=${l.id}: ${l.name}`).join('\n')

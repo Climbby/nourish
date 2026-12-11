@@ -1,4 +1,5 @@
 import { fuzzyNameEqual } from './editDistance'
+import { normalizeReceiptName } from './parsers/utils'
 
 const STORAGE_KEY = 'nourish-receipt-aliases'
 
@@ -63,6 +64,33 @@ function pushInBackground(changes: Record<string, number | null>) {
 }
 
 /**
+ * The pairing saved for this very receipt name (ignoring case, accents and punctuation), never a
+ * lookalike. Use this to decide which Grocy product gets written to: `IOG MORANGO 4X` is within two
+ * edits of `IOG MORANGO 8X` but is a different product.
+ */
+export function getExactAliasProductId(
+  receiptName: string,
+  valid?: ReadonlySet<number>
+): number | null {
+  const map = loadMap()
+  const usable = (id: unknown): id is number =>
+    typeof id === 'number' && (!valid || valid.has(id))
+
+  const exact = map[aliasKey(receiptName)]
+  if (usable(exact)) return exact
+
+  const norm = normalizeReceiptName(receiptName)
+  if (!norm) return null
+  for (const [alias, productId] of Object.entries(map)) {
+    if (usable(productId) && normalizeReceiptName(alias) === norm) return productId
+  }
+  return null
+}
+
+/**
+ * Like getExactAliasProductId but also accepts a name within two edits, so only good for
+ * suggestions.
+ *
  * `valid` is the set of product ids that still exist in Grocy. A pairing that
  * points at a deleted product is skipped instead of hiding a good one.
  */

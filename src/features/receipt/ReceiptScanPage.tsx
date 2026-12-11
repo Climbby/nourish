@@ -6,7 +6,7 @@ import { grocyConfig } from '../../config/grocy'
 import { IosToggle } from '../../components/IosToggle'
 import { VisitReceiptSheet } from '../../components/VisitReceiptSheet'
 import type { Product } from '../../types/grocy'
-import { listActiveGenericos } from '../../utils/genericoSuggestions'
+import { canonicalizeGenerico, listActiveGenericos } from '../../utils/genericoSuggestions'
 import { suggestReceiptGenericos } from '../../api/ai'
 import { getActiveProfileId, profileScopedKey } from '../../utils/householdProfiles'
 import { useProfileScopedKey } from '../../hooks/useProfileScopedKey'
@@ -53,6 +53,7 @@ import { useAutoOpenCamera } from '../../utils/useAutoOpenCamera'
 import {
   draftLineCount,
   draftTotalEur,
+  hydrateDraftGenericos,
   loadReceiptDrafts,
   newReceiptDraftId,
   removeReceiptDraft,
@@ -185,6 +186,10 @@ export function ReceiptScanPage() {
   const [preview, setPreview] = useState<string | null>(null)
   const [ocrText, setOcrText] = useState('')
   const [products, setProducts] = useState<Product[]>([])
+  const [productsStatus, setProductsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  // Set when a draft is resumed: fill its missing generics once, as soon as the products are here.
+  // Only once, so that clearing a generic by hand stays cleared.
+  const hydrateDraftRef = useRef(false)
   const [reviewLines, setReviewLines] = useState<ReviewLine[]>([])
   const [committing, setCommitting] = useState(false)
   const [commitResult, setCommitResult] = useState<CommitResult | null>(null)
@@ -246,28 +251,43 @@ export function ReceiptScanPage() {
     }
   }, [visitEnteredAt])
 
-  useEffect(() => {
+  const loadProducts = useCallback(() => {
+    setProductsStatus('loading')
     grocy
       .getProducts()
       .then((all) => {
         setProducts(receiptProducts(all, DESPENSA_GROUP_ID))
+        setProductsStatus('ready')
         // Pairings are shared between devices; drop any that point at a deleted or inactive product.
         void syncAliasesWithServer(new Set(all.filter(isActiveProduct).map((p) => p.id)))
       })
-      .catch(() => setError('Não foi possível carregar produtos'))
+      .catch(() => {
+        setProductsStatus('error')
+        setError('Não foi possível carregar produtos')
+      })
   }, [])
 
   useEffect(() => {
+    loadProducts()
+  }, [loadProducts])
+
+  useEffect(() => {
     if (products.length === 0) return
-    setReviewLines((prev) => dropUnavailableProducts(prev, products))
+    const hydrate = hydrateDraftRef.current && reviewLines.length > 0
+    if (hydrate) hydrateDraftRef.current = false
+    setReviewLines((prev) => {
+      const available = dropUnavailableProducts(prev, products)
+      return hydrate ? hydrateDraftGenericos(available, products) : available
+    })
   }, [products, reviewLines])
 
   const knownGenericos = useMemo(() => listActiveGenericos(products), [products])
 
-  const missingGenericoCount = useMemo(
-    () => reviewLines.filter((l) => l.included && !l.generico.trim()).length,
+  const missingGenericoLines = useMemo(
+    () => reviewLines.filter((l) => l.included && !l.generico.trim()),
     [reviewLines]
   )
+  const missingGenericoCount = missingGenericoLines.length
 
   const refreshRecent = useCallback(() => {
     setDrafts(loadReceiptDrafts(getActiveProfileId()))
@@ -459,6 +479,7 @@ export function ReceiptScanPage() {
         prodList = receiptProducts(await grocy.getProducts(), DESPENSA_GROUP_ID)
         if (cancelled()) return
         setProducts(prodList)
+        setProductsStatus('ready')
       }
       const trip = await buildTripContext(
         parsed,
@@ -472,6 +493,7 @@ export function ReceiptScanPage() {
       const aiMatches = await buildAiMatches(parsed, prodList, trip, controller.signal)
       if (cancelled()) return
       const lines = buildReviewLines(parsed, prodList, undefined, trip, aiMatches)
+      hydrateDraftRef.current = false
       setReviewLines(lines)
       currentImageRef.current = imageDataUrl
       const id = newReceiptDraftId()
@@ -584,7 +606,7 @@ export function ReceiptScanPage() {
       )
       setReviewLines((prev) => {
         const next = prev.map((l) => {
-          const s = suggestions[l.id]
+          const s = canonicalizeGenerico(suggestions[l.id] ?? '', knownGenericos)
           if (!s) return l
           return {
             ...l,
@@ -603,7 +625,9 @@ export function ReceiptScanPage() {
 
   function resumeDraft(draft: ReceiptDraft) {
     setDraftId(draft.id)
+    hydrateDraftRef.current = true
     setReviewLines(draft.reviewLines)
+    if (products.length === 0) loadProducts()
     setStore(draft.store)
     setPurchasedDate(draft.purchasedDate)
     setCaptureMode(draft.captureMode)
@@ -638,6 +662,14 @@ export function ReceiptScanPage() {
     const included = reviewLines.filter((l) => l.included)
     if (included.length === 0) {
       setError('Seleciona pelo menos um produto para guardar.')
+      return
+    }
+    if (productsStatus !== 'ready') {
+      setError('Os produtos ainda não foram carregados.')
+      return
+    }
+    if (missingGenericoCount > 0) {
+      setError('Falta o nome genérico em algumas linhas.')
       return
     }
     if (captureMode === 'products' && store === 'mixed') {
@@ -742,7 +774,7 @@ export function ReceiptScanPage() {
                 : l.price
           const qty = l.receiptLine.qty > 0 ? l.receiptLine.qty : l.stockAmount
           const name = l.receiptLine.name
-          const genericoLabel = l.generico?.trim() || ''
+          const genericoLabel = canonicalizeGenerico(l.generico, knownGenericos)
           return {
             name,
             qty,
@@ -1223,7 +1255,7 @@ export function ReceiptScanPage() {
               <div className="min-w-0">
                 <p className="text-sm font-medium text-nourish-text">Lembrar associação de produtos</p>
                 <p className="text-xs text-nourish-text-dim leading-snug mt-0.5">
-                  Liga o nome do talão ao seu genérico nos próximos talões.
+                  Memorizar para próximos talões.
                 </p>
               </div>
               <IosToggle
@@ -1283,10 +1315,35 @@ export function ReceiptScanPage() {
 
             {error && <p className="text-red-400 text-sm">{error}</p>}
 
+            {productsStatus === 'loading' && (
+              <p className="text-xs text-nourish-text-dim">A carregar produtos…</p>
+            )}
+            {productsStatus === 'error' && (
+              <p className="text-xs text-red-400">
+                Não foi possível carregar produtos.{' '}
+                <button type="button" className="underline font-semibold" onClick={loadProducts}>
+                  Tentar de novo
+                </button>
+              </p>
+            )}
+
+            {missingGenericoCount > 0 && (
+              <div className="text-xs leading-snug rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-200">
+                <p>Para guardar, escolhe um genérico ou desmarca:</p>
+                <ul className="list-disc pl-4 mt-1">
+                  {missingGenericoLines.map((l) => (
+                    <li key={l.id}>{l.receiptLine.name}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={handleCommit}
-              disabled={committing || includedCount === 0}
+              disabled={
+                committing || includedCount === 0 || missingGenericoCount > 0 || productsStatus !== 'ready'
+              }
               className="w-full py-3.5 rounded-xl font-semibold text-nourish-on-primary bg-nourish-primary disabled:opacity-40"
             >
               {committing ? 'A guardar…' : `Guardar ${includedCount} (stock + preços)`}

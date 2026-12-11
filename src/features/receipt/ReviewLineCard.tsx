@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { normalizeGenericoKey } from '../../utils/genericoSuggestions'
+import { canonicalizeGenerico } from '../../utils/genericoSuggestions'
 import type { ReviewLine } from './types'
 
 const NEW_GENERICO_OPTION = '__NEW_GENERICO__'
@@ -59,6 +59,19 @@ export function DraftNumberInput({
   )
 }
 
+/** What "+ Novo genérico" replaces, kept so Cancelar / Escape can put all of it back. */
+export type GenericoSnapshot = Pick<ReviewLine, 'generico' | 'nameOrigin' | 'genericoChoice'>
+
+export function snapshotGenerico({ generico, nameOrigin, genericoChoice }: ReviewLine): GenericoSnapshot {
+  return { generico, nameOrigin, genericoChoice }
+}
+
+/** A generic the user typed or picked, in the pantry's spelling. */
+export function chosenGenericoPatch(raw: string, knownGenericos: readonly string[]): GenericoSnapshot {
+  const generico = canonicalizeGenerico(raw, knownGenericos)
+  return { generico, genericoChoice: generico ? 'generic' : 'pending', nameOrigin: 'manual' }
+}
+
 export interface ReviewLineCardProps {
   line: ReviewLine
   knownGenericos: string[]
@@ -71,15 +84,21 @@ export interface ReviewLineCardProps {
  */
 export function ReviewLineCard({ line, knownGenericos, onUpdate }: ReviewLineCardProps) {
   const [creatingNew, setCreatingNew] = useState(false)
-  const [previousGenerico, setPreviousGenerico] = useState('')
+  const [previous, setPrevious] = useState<GenericoSnapshot | null>(null)
 
   const trimmedGenerico = line.generico.trim()
-  const knownByKey = new Map(knownGenericos.map((g) => [normalizeGenericoKey(g), g]))
-  const matchedKnown = trimmedGenerico
-    ? knownByKey.get(normalizeGenericoKey(trimmedGenerico))
-    : undefined
-  const selectedValue = matchedKnown ?? trimmedGenerico
-  const isCustomNewValue = Boolean(trimmedGenerico && !matchedKnown)
+  const selectedValue = canonicalizeGenerico(line.generico, knownGenericos)
+  const isCustomNewValue = Boolean(selectedValue && !knownGenericos.includes(selectedValue))
+
+  function confirmNew() {
+    onUpdate(line.id, chosenGenericoPatch(line.generico, knownGenericos))
+    setCreatingNew(false)
+  }
+
+  function cancelNew() {
+    if (previous) onUpdate(line.id, previous)
+    setCreatingNew(false)
+  }
 
   const showAliasBadge = line.nameOrigin === 'alias' && Boolean(trimmedGenerico)
   const showSuggestionBadge = !showAliasBadge && line.nameOrigin === 'fuzzy' && Boolean(trimmedGenerico)
@@ -134,13 +153,7 @@ export function ReviewLineCard({ line, knownGenericos, onUpdate }: ReviewLineCar
           {!creatingNew && showSuggestionBadge && (
             <button
               type="button"
-              onClick={() =>
-                onUpdate(line.id, {
-                  generico: selectedValue,
-                  genericoChoice: 'generic',
-                  nameOrigin: 'manual',
-                })
-              }
+              onClick={() => onUpdate(line.id, chosenGenericoPatch(selectedValue, knownGenericos))}
               className="text-[11px] font-semibold text-nourish-primary hover:underline focus:outline-none"
             >
               Confirmar
@@ -164,37 +177,31 @@ export function ReviewLineCard({ line, knownGenericos, onUpdate }: ReviewLineCar
                   nameOrigin: 'manual',
                 })
               }}
+              onBlur={() => {
+                // Not on every keystroke: trimming while typing would eat the space in "Água com gás".
+                onUpdate(line.id, { generico: canonicalizeGenerico(line.generico, knownGenericos) })
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault()
-                  setCreatingNew(false)
+                  confirmNew()
                 } else if (e.key === 'Escape') {
                   e.preventDefault()
-                  onUpdate(line.id, {
-                    generico: previousGenerico,
-                    genericoChoice: previousGenerico.trim() ? 'generic' : 'pending',
-                  })
-                  setCreatingNew(false)
+                  cancelNew()
                 }
               }}
               className={inputClass}
             />
             <button
               type="button"
-              onClick={() => setCreatingNew(false)}
+              onClick={confirmNew}
               className="shrink-0 px-3 py-2 rounded-lg text-xs font-semibold bg-nourish-primary text-nourish-on-primary"
             >
               OK
             </button>
             <button
               type="button"
-              onClick={() => {
-                onUpdate(line.id, {
-                  generico: previousGenerico,
-                  genericoChoice: previousGenerico.trim() ? 'generic' : 'pending',
-                })
-                setCreatingNew(false)
-              }}
+              onClick={cancelNew}
               className="shrink-0 px-2.5 py-2 rounded-lg text-xs font-medium border border-nourish-border text-nourish-text-dim"
             >
               Cancelar
@@ -207,7 +214,7 @@ export function ReviewLineCard({ line, knownGenericos, onUpdate }: ReviewLineCar
             onChange={(e) => {
               const val = e.target.value
               if (val === NEW_GENERICO_OPTION) {
-                setPreviousGenerico(line.generico)
+                setPrevious(snapshotGenerico(line))
                 setCreatingNew(true)
                 onUpdate(line.id, {
                   generico: '',
@@ -216,17 +223,13 @@ export function ReviewLineCard({ line, knownGenericos, onUpdate }: ReviewLineCar
                 })
                 return
               }
-              onUpdate(line.id, {
-                generico: val,
-                genericoChoice: val.trim() ? 'generic' : 'pending',
-                nameOrigin: 'manual',
-              })
+              onUpdate(line.id, chosenGenericoPatch(val, knownGenericos))
             }}
             className={inputClass}
           >
             <option value="">Escolher genérico…</option>
             {isCustomNewValue && (
-              <option value={trimmedGenerico}>{trimmedGenerico} (novo)</option>
+              <option value={selectedValue}>{selectedValue} (novo)</option>
             )}
             {knownGenericos.map((g) => (
               <option key={g} value={g}>
