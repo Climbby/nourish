@@ -318,22 +318,30 @@ export function Home() {
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex gap-2 overflow-x-auto pb-0.5 flex-1 min-w-0" style={{ scrollbarWidth: 'none' }}>
-            {ORIGIN_FILTERS.map(({ key, label }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setOriginFilter(key)}
-                aria-pressed={originFilter === key}
-                className={`flex-shrink-0 px-4 py-1.5 rounded-full text-sm font-semibold transition-colors focus:outline-none ${
-                  originFilter === key
-                    ? 'bg-nourish-primary text-nourish-on-primary'
-                    : 'bg-nourish-surface-high text-nourish-text-dim border border-nourish-border'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+          <div
+            role="tablist"
+            aria-label="Origem das refeições"
+            className="grid grid-cols-2 flex-1 min-w-0 p-1 rounded-xl bg-nourish-surface-high border border-nourish-border"
+          >
+            {ORIGIN_FILTERS.map(({ key, label }) => {
+              const active = originFilter === key
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setOriginFilter(key)}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-semibold transition-colors focus:outline-none ${
+                    active
+                      ? 'bg-nourish-primary text-nourish-on-primary'
+                      : 'text-nourish-text-dim hover:text-nourish-text'
+                  }`}
+                >
+                  {label}
+                </button>
+              )
+            })}
           </div>
           <div className="flex items-center gap-1.5 flex-shrink-0">
             <div className="relative" ref={sortRef}>
