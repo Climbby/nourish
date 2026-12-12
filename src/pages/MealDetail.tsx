@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { grocy } from '../api/grocy'
 import type { Product, QuantityUnit, Recipe, RecipeIngredient } from '../types/grocy'
 import { Spinner } from '../components/Spinner'
+import { VerifiedBadge } from '../components/VerifiedBadge'
 import { parseDescription, parseSteps } from '../utils/parseDescription'
 import { eatOutRestaurantName, isRestaurantMeal, mealOriginLabel, resolveMealOrigin } from '../utils/mealOrigin'
 import { useFavourites } from '../hooks/useFavourites'
@@ -52,6 +53,50 @@ function HeartIcon({ filled }: { filled: boolean }) {
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="w-6 h-6 text-nourish-text-dim">
       <path strokeLinecap="round" strokeLinejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z" />
     </svg>
+  )
+}
+
+function ExternalIcon() {
+  return (
+    <svg
+      className="w-4 h-4 shrink-0 text-nourish-text-dim"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M14 4h6v6" />
+      <path d="M20 4l-9 9" />
+      <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </svg>
+  )
+}
+
+function PlaceInfo({ name, detail }: { name: string | null; detail: string }) {
+  return (
+    <div className="min-w-0 flex-1">
+      {name && (
+        <p className="text-base font-semibold leading-snug text-nourish-primary break-words">{name}</p>
+      )}
+      {detail && (
+        <p className={`text-sm text-nourish-text-dim tabular-nums ${name ? 'mt-0.5' : ''}`}>{detail}</p>
+      )}
+    </div>
+  )
+}
+
+function PriceRow({ label, price, verified }: { label: string; price: number; verified: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+      <span className="text-sm text-nourish-text-dim">{label}</span>
+      <span className="inline-flex items-center gap-1.5">
+        {verified && <VerifiedBadge verified />}
+        <span className="text-base font-semibold text-nourish-text tabular-nums">€{price.toFixed(2)}</span>
+      </span>
+    </div>
   )
 }
 
@@ -170,48 +215,51 @@ export function MealDetail() {
     }
   }
 
-  const header = (title: string, recipeId?: number) => (
-    <header className="flex items-center gap-3 px-4 pt-12 pb-4 border-b border-nourish-border">
+  const header = (recipeId?: number) => (
+    <header className="flex items-center gap-1 px-4 pt-12 pb-3 border-b border-nourish-border">
       <button
         onClick={() => navigate(getLastNavPath('meals'))}
-        className="p-2 -ml-2 text-nourish-text-dim rounded-lg focus:outline-none focus:ring-2 focus:ring-nourish-primary"
+        aria-label="Voltar"
+        className="p-2.5 -ml-2.5 text-nourish-text-dim rounded-lg focus:outline-none focus:ring-2 focus:ring-nourish-primary"
       >
         <BackIcon />
       </button>
-      <h2 className="font-semibold text-nourish-text text-lg truncate flex-1">{title}</h2>
+      <div className="flex-1" />
       {recipeId !== undefined && (
-        <button
-          onClick={() => navigate(`/meal/${recipeId}/edit`)}
-          className="p-2 text-nourish-text-dim rounded-lg focus:outline-none focus:ring-2 focus:ring-nourish-primary"
-        >
-          <PencilIcon />
-        </button>
-      )}
-      {recipeId !== undefined && (
-        <button
-          onClick={() => toggle(recipeId)}
-          className="p-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-nourish-primary"
-        >
-          <HeartIcon filled={isFavourite(recipeId)} />
-        </button>
-      )}
-      {recipeId !== undefined && (
-        <button
-          onClick={() => setConfirmDelete(true)}
-          className="p-2 -mr-2 text-nourish-text-dim hover:text-red-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-nourish-primary"
-        >
-          <TrashIcon />
-        </button>
+        <>
+          <button
+            onClick={() => navigate(`/meal/${recipeId}/edit`)}
+            aria-label="Editar"
+            className="p-2.5 text-nourish-text-dim rounded-lg focus:outline-none focus:ring-2 focus:ring-nourish-primary"
+          >
+            <PencilIcon />
+          </button>
+          <button
+            onClick={() => toggle(recipeId)}
+            aria-label={isFavourite(recipeId) ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+            aria-pressed={isFavourite(recipeId)}
+            className="p-2.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-nourish-primary"
+          >
+            <HeartIcon filled={isFavourite(recipeId)} />
+          </button>
+          <button
+            onClick={() => setConfirmDelete(true)}
+            aria-label="Apagar"
+            className="p-2.5 -mr-2.5 text-nourish-text-dim hover:text-red-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-nourish-primary"
+          >
+            <TrashIcon />
+          </button>
+        </>
       )}
     </header>
   )
 
-  if (loading) return <div className="min-h-screen bg-nourish-bg">{header('Detalhes')}<Spinner /></div>
+  if (loading) return <div className="min-h-screen bg-nourish-bg">{header()}<Spinner /></div>
 
   if (error || !recipe || !parsed) {
     return (
       <div className="min-h-screen bg-nourish-bg">
-        {header('Erro')}
+        {header()}
         <div className="p-4">
           <div className="p-3 bg-red-900/30 border border-red-800 text-red-400 rounded-xl text-sm">
             {error ?? 'Receita não encontrada'}
@@ -233,13 +281,24 @@ export function MealDetail() {
       ? localityLabel
       : null
   const stepLines = restaurant ? [] : parseSteps(steps)
+  const priceVerified = parsed.verified.includes('preco')
+  const showPrice = showPrices && price !== null
+  const placeLine = [distanceLabel, shownLocality].filter(Boolean).join(' · ')
+  const hasPlace = !!(restaurantName || parsed.locationCoords || placeLine)
+  const meta = [
+    mealOriginLabel(origin),
+    !restaurant && parsed.timeMinutes !== null ? `${parsed.timeMinutes} min` : null,
+    !restaurant && parsed.portions !== null && parsed.portions > 0
+      ? `${parsed.portions} ${parsed.portions === 1 ? 'porção' : 'porções'}`
+      : null,
+  ].filter(Boolean) as string[]
 
   return (
     <div
       className="min-h-screen bg-nourish-bg"
       style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)' }}
     >
-      {header(recipe.name, recipe.id)}
+      {header(recipe.id)}
 
       {recipe.picture_file_name && (
         <img
@@ -251,93 +310,44 @@ export function MealDetail() {
       )}
 
       <div className="px-4 pt-5 space-y-6">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[10px] px-2 py-0.5 rounded bg-nourish-surface-high text-nourish-text-dim font-semibold uppercase tracking-wider">
-            {mealOriginLabel(origin)}
-          </span>
-          {!restaurant && parsed.timeMinutes !== null && (
-            <span className="text-[10px] px-2 py-0.5 rounded bg-nourish-surface-high text-nourish-text-dim font-medium tabular-nums">
-              {parsed.timeMinutes} min
-            </span>
-          )}
+        <div className="space-y-1.5">
+          <h1 className="text-[22px] font-semibold leading-snug text-nourish-text break-words">
+            {recipe.name}
+          </h1>
+          <p className="text-sm text-nourish-text-dim tabular-nums">
+            {meta.join(' · ')}
+          </p>
         </div>
 
-        {restaurant && (restaurantName || parsed.locationCoords || (showPrices && price !== null) || distanceLabel || shownLocality) && (
-          <div className="bg-nourish-surface border border-nourish-border rounded-2xl p-4 space-y-3">
-            {(restaurantName || parsed.locationCoords) && mapHref && (
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-nourish-text-dim">
-                  {restaurantName ? 'Restaurante' : 'Localização'}
-                </span>
+        {restaurant && (hasPlace || showPrice) && (
+          <div className="bg-nourish-surface border border-nourish-border rounded-2xl divide-y divide-nourish-border">
+            {hasPlace && (
+              mapHref ? (
                 <a
                   href={mapHref}
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={restaurantName ? `Ver ${restaurantName} no Google Maps` : 'Ver no Google Maps'}
-                  className="text-sm text-nourish-primary font-medium text-right inline-flex items-center justify-end gap-1.5 hover:underline focus:outline-none focus:ring-2 focus:ring-nourish-primary rounded"
+                  className="flex items-center gap-3 p-4 rounded-2xl focus:outline-none focus:ring-2 focus:ring-inset focus:ring-nourish-primary active:bg-nourish-surface-high"
                 >
-                  {restaurantName ?? 'Ver no Google Maps'}
-                  <svg
-                    className="w-3.5 h-3.5 shrink-0"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M14 4h6v6" />
-                    <path d="M20 4l-9 9" />
-                    <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
-                  </svg>
+                  <PlaceInfo name={restaurantName ?? 'Ver no Google Maps'} detail={placeLine} />
+                  <ExternalIcon />
                 </a>
-              </div>
+              ) : (
+                <div className="flex items-center gap-3 p-4">
+                  <PlaceInfo name={restaurantName} detail={placeLine} />
+                </div>
+              )
             )}
-            {showPrices && price !== null && (
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-nourish-text-dim">
-                  Preço
-                </span>
-                <span className="text-sm text-nourish-primary font-semibold tabular-nums">
-                  €{price.toFixed(2)}
-                </span>
-              </div>
-            )}
-            {distanceLabel && (
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-nourish-text-dim">
-                  Distância
-                </span>
-                {shownLocality ? (
-                  <span className="text-sm text-nourish-text font-medium tabular-nums text-right">
-                    {distanceLabel}
-                    <span className="text-nourish-dim font-normal"> · {shownLocality}</span>
-                  </span>
-                ) : (
-                  <span className="text-sm text-nourish-text font-medium tabular-nums">{distanceLabel}</span>
-                )}
-              </div>
-            )}
-            {!distanceLabel && shownLocality && (
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-nourish-text-dim">
-                  Localidade
-                </span>
-                <span className="text-sm text-nourish-text font-medium text-right">{shownLocality}</span>
-              </div>
+            {showPrice && (
+              <PriceRow label="Preço" price={price} verified={priceVerified} />
             )}
           </div>
         )}
 
-        {!restaurant && showPrices && price !== null && (
-          <div className="bg-nourish-surface border border-nourish-border rounded-2xl p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-nourish-text-dim text-sm">Custo</span>
-              <span className="text-nourish-primary font-semibold tabular-nums">
-                €{price.toFixed(2)}
-              </span>
-            </div>
+        {!restaurant && showPrice && (
+          <div className="bg-nourish-surface border border-nourish-border rounded-2xl">
+            <PriceRow label="Custo" price={price} verified={priceVerified} />
           </div>
         )}
 
