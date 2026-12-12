@@ -124,13 +124,9 @@ export function Profile() {
         </div>
       </header>
 
-      <main className="flex-1 flex flex-col gap-5 p-4" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 88px)' }}>
-        <section className="space-y-3">
-              <h2 className="text-xs font-semibold text-nourish-primary uppercase tracking-wider">
-                Aparência
-              </h2>
-              <div className="rounded-2xl border border-nourish-border bg-nourish-surface divide-y divide-nourish-border">
-                <div className="flex items-center justify-between gap-3 p-4">
+      <main className="flex-1 flex flex-col gap-5 px-4 pt-2" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 88px)' }}>
+        <section className="flex flex-col">
+                <div className="flex items-center justify-between gap-3 py-3.5">
                   <p className="text-sm font-medium text-nourish-text min-w-0">
                     Mostrar porções nas Refeições
                   </p>
@@ -140,7 +136,7 @@ export function Profile() {
                     label="Mostrar porções nas Refeições"
                   />
                 </div>
-                <div className="flex items-center justify-between gap-3 p-4">
+                <div className="flex items-center justify-between gap-3 py-3.5">
                   <button
                     type="button"
                     onClick={() => updatePref('hidePrices', !prefs.hidePrices)}
@@ -156,7 +152,7 @@ export function Profile() {
                     label="Ocultar Preços"
                   />
                 </div>
-                <div className="flex items-center justify-between gap-3 p-4">
+                <div className="flex items-center justify-between gap-3 py-3.5">
                   <button
                     type="button"
                     onClick={() => updatePref('hideProductsWithoutImage', !prefs.hideProductsWithoutImage)}
@@ -172,7 +168,7 @@ export function Profile() {
                     label="Ocultar Refeições sem Imagem"
                   />
                 </div>
-                <div className="flex items-center justify-between gap-3 p-4">
+                <div className="flex items-center justify-between gap-3 py-3.5">
                   <p className="text-sm font-medium text-nourish-text flex-shrink-0">
                     Vista das refeições
                   </p>
@@ -186,8 +182,7 @@ export function Profile() {
                     ]}
                   />
                 </div>
-              </div>
-            </section>
+        </section>
 
         <section className="mt-auto space-y-3 pt-4">
               <div className="flex items-center gap-1.5">
