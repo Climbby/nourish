@@ -254,7 +254,8 @@ export function ReceiptScanPage() {
   const loadProducts = useCallback(() => {
     setProductsStatus('loading')
     grocy
-      .getProducts()
+      // force: this list is what the receipt gets matched against and committed to.
+      .getProducts({ force: true })
       .then((all) => {
         setProducts(receiptProducts(all, DESPENSA_GROUP_ID))
         setProductsStatus('ready')

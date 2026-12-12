@@ -49,6 +49,7 @@ export function useHouseholdProfiles() {
     async (id: string, name: string) => {
       const trimmed = name.trim()
       if (!trimmed) return
+      await refreshHouseholdProfiles() // never write back a list older than the server's
       const current = getHouseholdProfilesSnapshot().profiles
       await saveProfiles(current.map((p) => (p.id === id ? { ...p, name: trimmed } : p)))
     },
@@ -59,6 +60,7 @@ export function useHouseholdProfiles() {
     async (name: string) => {
       const trimmed = name.trim()
       if (!trimmed) return null
+      await refreshHouseholdProfiles() // never write back a list older than the server's
       const current = getHouseholdProfilesSnapshot().profiles
       let id = createProfileId(trimmed)
       if (current.some((p) => p.id === id)) id = `${id}-${Date.now().toString(36).slice(-4)}`
