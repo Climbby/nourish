@@ -4,8 +4,10 @@ import {
   eatOutRestaurantName,
   isRestaurantMeal,
   mealMatchesSearch,
+  otherMealsAtSameRestaurant,
   resolveMealOrigin,
 } from './mealOrigin'
+import type { Recipe } from '../types/grocy'
 
 describe('mealOrigin', () => {
   it('defaults missing origin to supermercado', () => {
@@ -94,5 +96,73 @@ describe('clusterByRestaurant', () => {
     const copy = [...input]
     clusterByRestaurant(input, loc)
     expect(input).toEqual(copy)
+  })
+})
+
+function meal(
+  id: number,
+  opts: { local?: string; coords?: string; origin?: string; category?: string } = {}
+): Recipe {
+  const parts = [`[Categoria]\n${opts.category ?? 'Completa'}`, `[Origem]\n${opts.origin ?? 'restaurante'}`]
+  if (opts.local) parts.push(`[Local]\n${opts.local}`)
+  if (opts.coords) parts.push(`[Coords]\n${opts.coords}`)
+  return {
+    id,
+    name: `Meal ${id}`,
+    description: parts.join('\n'),
+    base_servings: 1,
+    desired_servings: 1,
+    not_check_shoppinglist: 0,
+    picture_file_name: null,
+    type: 'normal',
+  }
+}
+
+const ids = (list: Recipe[]) => list.map((r) => r.id)
+
+describe('otherMealsAtSameRestaurant', () => {
+  it('matches by normalized restaurant name and excludes the current meal', () => {
+    const current = meal(1, { local: 'Tasca do Zé' })
+    const all = [
+      current,
+      meal(2, { local: '  tasca  do ZE ' }),
+      meal(3, { local: 'Outro Sítio' }),
+      meal(4, { local: 'Tasca do Zé' }),
+    ]
+    expect(ids(otherMealsAtSameRestaurant(current, all))).toEqual([2, 4])
+  })
+
+  it('skips home-cooked and non-Completa meals', () => {
+    const current = meal(1, { local: 'Cantina' })
+    const all = [
+      current,
+      meal(2, { local: 'Cantina', origin: 'supermercado' }),
+      meal(3, { local: 'Cantina', category: 'Ligeira' }),
+      meal(4, { local: 'Cantina' }),
+    ]
+    expect(ids(otherMealsAtSameRestaurant(current, all))).toEqual([4])
+  })
+
+  it('matches by coords within 120 m when a name is missing or contained', () => {
+    const current = meal(1, { local: 'Tasca do Zé', coords: '38.7223,-9.1393' })
+    const all = [
+      current,
+      meal(2, { coords: '38.7226,-9.1395' }), // unnamed, ~40 m
+      meal(3, { local: 'Tasca do Zé Lisboa', coords: '38.7224,-9.1394' }), // longer spelling
+      meal(4, { local: 'Pizzaria Vizinha', coords: '38.7224,-9.1394' }), // different place next door
+      meal(5, { coords: '38.7300,-9.1393' }), // unnamed, ~850 m away
+    ]
+    expect(ids(otherMealsAtSameRestaurant(current, all))).toEqual([2, 3])
+  })
+
+  it('returns [] for a meal with neither name nor coords, or a home meal', () => {
+    const all = [meal(1), meal(2), meal(3, { local: 'Cantina', origin: 'supermercado' }), meal(4, { local: 'Cantina' })]
+    expect(otherMealsAtSameRestaurant(all[0], all)).toEqual([])
+    expect(otherMealsAtSameRestaurant(all[2], all)).toEqual([])
+  })
+
+  it('ignores 0,0 placeholder coords', () => {
+    const current = meal(1, { coords: '0,0' })
+    expect(otherMealsAtSameRestaurant(current, [current, meal(2, { coords: '0,0' })])).toEqual([])
   })
 })

@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { grocy } from '../api/grocy'
 import type { Product, QuantityUnit, Recipe, RecipeIngredient } from '../types/grocy'
 import { Spinner } from '../components/Spinner'
 import { parseDescription, parseSteps } from '../utils/parseDescription'
-import { eatOutRestaurantName, isRestaurantMeal, mealOriginLabel, resolveMealOrigin } from '../utils/mealOrigin'
+import {
+  eatOutRestaurantName,
+  isRestaurantMeal,
+  mealOriginLabel,
+  otherMealsAtSameRestaurant,
+  resolveMealOrigin,
+} from '../utils/mealOrigin'
 import { useFavourites } from '../hooks/useFavourites'
 import { useShowPrices } from '../hooks/useDisplayPrefs'
 import { getLastNavPath } from '../utils/navMemory'
@@ -92,6 +98,74 @@ function MapPinIcon() {
   )
 }
 
+function ChevronIcon() {
+  return (
+    <svg
+      className="w-4 h-4 shrink-0 text-nourish-text-dim"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m9 6 6 6-6 6" />
+    </svg>
+  )
+}
+
+function PlateIcon() {
+  return (
+    <svg
+      className="w-5 h-5 text-nourish-text-dim"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="7" />
+      <circle cx="12" cy="12" r="3.5" />
+    </svg>
+  )
+}
+
+function SiblingMealRow({ recipe, showPrices }: { recipe: Recipe; showPrices: boolean }) {
+  const { price } = parseDescription(recipe.description ?? '')
+  return (
+    <li>
+      <Link
+        to={`/meal/${recipe.id}`}
+        className="-mx-2 flex items-center gap-3 rounded-xl px-2 py-2 transition-opacity hover:opacity-90 active:opacity-75 focus:outline-none focus-visible:ring-2 focus-visible:ring-nourish-primary"
+      >
+        {recipe.picture_file_name ? (
+          <img
+            src={grocy.pictureUrl(recipe.picture_file_name)}
+            alt=""
+            className="w-12 h-12 shrink-0 rounded-lg object-cover"
+            loading="lazy"
+            decoding="async"
+          />
+        ) : (
+          <span className="w-12 h-12 shrink-0 rounded-lg bg-nourish-surface flex items-center justify-center">
+            <PlateIcon />
+          </span>
+        )}
+        <span className="min-w-0 flex-1 text-sm font-medium leading-snug text-nourish-text line-clamp-2 break-words">
+          {recipe.name}
+        </span>
+        {showPrices && price !== null && (
+          <span className="shrink-0 text-sm text-nourish-text-dim tabular-nums">€{price.toFixed(2)}</span>
+        )}
+        <ChevronIcon />
+      </Link>
+    </li>
+  )
+}
+
 function PlaceInfo({ name, detail }: { name: string | null; detail: string }) {
   return (
     <div className="min-w-0 flex-1">
@@ -124,6 +198,25 @@ export function MealDetail() {
   const [kitchenStep, setKitchenStep] = useState(0)
   const [distanceLabel, setDistanceLabel] = useState<string | null>(null)
   const [localityLabel, setLocalityLabel] = useState<string | null>(null)
+  const [allRecipes, setAllRecipes] = useState<Recipe[]>([])
+
+  useEffect(() => {
+    let mounted = true
+    grocy
+      .getRecipes()
+      .then((list) => { if (mounted) setAllRecipes(list) })
+      .catch(() => { /* section simply stays hidden */ })
+    return () => { mounted = false }
+  }, [])
+
+  // Moving between sibling meals reuses this component: start at the top, close overlays.
+  useEffect(() => {
+    window.scrollTo(0, 0)
+    setKitchenMode(false)
+    setKitchenStep(0)
+    setConfirmDelete(false)
+    setDeleteError(null)
+  }, [id])
 
   const parsed = useMemo(
     () => (recipe ? parseDescription(recipe.description ?? '') : null),
@@ -139,6 +232,7 @@ export function MealDetail() {
     }
     const meal = { latitude: mealLat, longitude: mealLon }
     let cancelled = false
+    setDistanceLabel(null)
     void (async () => {
       try {
         const home = asCoords(await fetchHomeCoords())
@@ -181,6 +275,10 @@ export function MealDetail() {
   }, [isRestaurant, mealLat, mealLon])
 
   const productList = useMemo(() => Object.values(products), [products])
+  const siblings = useMemo(
+    () => (recipe ? otherMealsAtSameRestaurant(recipe, allRecipes) : []),
+    [recipe, allRecipes]
+  )
 
   useEffect(() => {
     const numId = id ? parseInt(id, 10) : NaN
@@ -191,6 +289,8 @@ export function MealDetail() {
     }
 
     let mounted = true
+    setLoading(true)
+    setError(null)
     Promise.all([grocy.getRecipe(numId), grocy.getRecipeIngredients(numId)])
       .then(async ([r, ingrs]) => {
         if (!mounted) return
@@ -442,6 +542,17 @@ export function MealDetail() {
                 {parsed.notes}
               </p>
             </div>
+          </section>
+        )}
+
+        {restaurant && siblings.length > 0 && (
+          <section className="border-t border-nourish-border pt-5">
+            <h3 className="font-semibold text-nourish-text mb-2">Mais deste restaurante</h3>
+            <ul className="space-y-1">
+              {siblings.map((other) => (
+                <SiblingMealRow key={other.id} recipe={other} showPrices={showPrices} />
+              ))}
+            </ul>
           </section>
         )}
 

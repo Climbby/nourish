@@ -1,3 +1,7 @@
+import type { Recipe } from '../types/grocy'
+import { parseDescription } from './parseDescription'
+import { haversineM } from './supermarketSearch'
+
 export type MealOrigin = 'supermercado' | 'restaurante'
 
 export const MEAL_ORIGINS: { key: MealOrigin; label: string }[] = [
@@ -84,4 +88,65 @@ export function clusterByRestaurant<T>(
     out.push(...groups.get(key)!)
   })
   return out
+}
+
+type Coords = { latitude: number; longitude: number }
+
+/** Two eat-out meals whose pins are this close are treated as the same place. */
+export const SAME_RESTAURANT_RADIUS_M = 120
+
+function usableCoords(c: Coords | null | undefined): c is Coords {
+  return (
+    c != null &&
+    Number.isFinite(c.latitude) &&
+    Number.isFinite(c.longitude) &&
+    Math.abs(c.latitude) <= 90 &&
+    Math.abs(c.longitude) <= 180 &&
+    !(c.latitude === 0 && c.longitude === 0)
+  )
+}
+
+interface RestaurantKey {
+  name: string
+  coords: Coords | null
+}
+
+function restaurantKey(recipe: Recipe): RestaurantKey | null {
+  const parsed = parseDescription(recipe.description ?? '')
+  if (parsed.category !== 'Completa' || !isRestaurantMeal(parsed.origin)) return null
+  return {
+    name: normalizeLocation(eatOutRestaurantName(parsed.origin, parsed.location)),
+    coords: usableCoords(parsed.locationCoords) ? parsed.locationCoords : null,
+  }
+}
+
+function sameRestaurant(a: RestaurantKey, b: RestaurantKey): boolean {
+  // Same normalized name (as clusterByRestaurant groups them on Refeições).
+  if (a.name && a.name === b.name) return true
+  if (!a.coords || !b.coords) return false
+  if (haversineM(a.coords, b.coords) > SAME_RESTAURANT_RADIUS_M) return false
+  // Pins agree: accept when a name is missing or one spelling contains the other
+  // ("Tasca do Zé" vs "Tasca do Zé Lisboa"); two distinct names next door stay apart.
+  if (!a.name || !b.name) return true
+  return a.name.includes(b.name) || b.name.includes(a.name)
+}
+
+/**
+ * Other visible (`Completa`) restaurant meals from the same place as `current`,
+ * in the order given. Empty when `current` is not an eat-out meal or has
+ * neither a restaurant name nor usable coordinates.
+ */
+export function otherMealsAtSameRestaurant(current: Recipe, all: Recipe[]): Recipe[] {
+  const parsed = parseDescription(current.description ?? '')
+  if (!isRestaurantMeal(parsed.origin)) return []
+  const key: RestaurantKey = {
+    name: normalizeLocation(eatOutRestaurantName(parsed.origin, parsed.location)),
+    coords: usableCoords(parsed.locationCoords) ? parsed.locationCoords : null,
+  }
+  if (!key.name && !key.coords) return []
+  return all.filter((other) => {
+    if (other.id === current.id) return false
+    const otherKey = restaurantKey(other)
+    return otherKey != null && sameRestaurant(key, otherKey)
+  })
 }
