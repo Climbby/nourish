@@ -245,6 +245,29 @@ export function matchNearbyByName(
   return null
 }
 
+export type HereDecision =
+  /** Nothing typed: take the closest place. */
+  | { kind: 'autoPick'; place: NearbyRestaurant }
+  /** A name is typed and a nearby place looks like it: use that place's coords. */
+  | { kind: 'useMatch'; coords: Coords }
+  /** A name is typed but nothing matches: let the user pick from the nearby list. */
+  | { kind: 'choose' }
+  /** Nothing nearby to offer. */
+  | { kind: 'none' }
+
+/**
+ * What "Estou aqui" should do. Raw GPS is never a result: coords only ever come
+ * from a real nearby place, so a typed restaurant's destination is not overwritten.
+ */
+export function decideHereAction(typed: string, found: NearbyRestaurant[]): HereDecision {
+  if (!typed.trim()) {
+    return found.length > 0 ? { kind: 'autoPick', place: found[0] } : { kind: 'none' }
+  }
+  const match = matchNearbyByName(typed, found)
+  if (match) return { kind: 'useMatch', coords: match.coords }
+  return found.length > 0 ? { kind: 'choose' } : { kind: 'none' }
+}
+
 /** Nearby restaurant/cafe name for Estou aqui — never a city/locality label. */
 export async function suggestRestaurantAt(coords: Coords): Promise<string | null> {
   const results = await findNearbyRestaurants(coords)

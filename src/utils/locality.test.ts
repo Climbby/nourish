@@ -6,6 +6,7 @@ import {
   restaurantNameFromPhotonProps,
   mapsPlaceUrl,
   matchNearbyByName,
+  decideHereAction,
   findNearbyRestaurants,
   searchRestaurants,
   suggestRestaurantAt,
@@ -175,5 +176,31 @@ describe('matchNearbyByName', () => {
   it('returns null for unrelated or too-short names', () => {
     expect(matchNearbyByName('Pizzaria Roma', list)).toBeNull()
     expect(matchNearbyByName('ab', list)).toBeNull()
+  })
+})
+
+describe('decideHereAction', () => {
+  const place = (name: string, latitude: number): NearbyRestaurant => ({
+    id: name,
+    name,
+    coords: { latitude, longitude: -8 },
+  })
+  const found = [place('Cantina do ISCTE', 1), place('Café Central', 2)]
+
+  it('auto-picks the closest place when nothing is typed', () => {
+    expect(decideHereAction('  ', found)).toEqual({ kind: 'autoPick', place: found[0] })
+    expect(decideHereAction('', [])).toEqual({ kind: 'none' })
+  })
+
+  it('uses the matching place coords for a typed name, never raw GPS', () => {
+    expect(decideHereAction('Café Central', found)).toEqual({
+      kind: 'useMatch',
+      coords: found[1].coords,
+    })
+  })
+
+  it('asks the user to choose when a typed name matches nothing nearby', () => {
+    expect(decideHereAction('Pizzaria Roma', found)).toEqual({ kind: 'choose' })
+    expect(decideHereAction('Pizzaria Roma', [])).toEqual({ kind: 'none' })
   })
 })

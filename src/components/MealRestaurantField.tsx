@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Coords, NearbyRestaurant } from '../utils/locality'
 import {
+  decideHereAction,
   findNearbyRestaurants,
   formatDistanceKm,
-  matchNearbyByName,
   searchRestaurants,
 } from '../utils/locality'
 import { getCurrentPosition } from '../utils/supermarketSearch'
@@ -39,32 +39,16 @@ export function MealRestaurantField({
       const here = await getCurrentPosition()
       const found = await findNearbyRestaurants(here)
       setMatches([])
-      const typed = restaurant.trim()
-
-      if (!typed) {
-        // Nothing typed yet: the closest place is the best guess.
-        if (found.length > 0) {
-          setNearby([])
-          suppressSearch.current = true
-          onChange(found[0].name, found[0].coords)
-        } else {
-          setNearby([])
-          setGpsError('Nenhum restaurante encontrado por perto. Escreve o nome para pesquisar.')
-        }
-        return
-      }
-
-      // A name is already typed: never replace its destination with raw GPS.
-      // Use a nearby place with a similar name, otherwise let the user pick one.
-      const match = matchNearbyByName(typed, found)
-      if (match) {
-        setNearby([])
-        onChange(restaurant, match.coords)
-      } else {
-        setNearby(found)
-        if (found.length === 0) {
-          setGpsError('Nenhum restaurante encontrado por perto. Escreve o nome para pesquisar.')
-        }
+      // Keep the nearby list visible so a wrong guess can be corrected.
+      setNearby(found)
+      const decision = decideHereAction(restaurant, found)
+      if (decision.kind === 'autoPick') {
+        suppressSearch.current = true
+        onChange(decision.place.name, decision.place.coords)
+      } else if (decision.kind === 'useMatch') {
+        onChange(restaurant, decision.coords)
+      } else if (decision.kind === 'none') {
+        setGpsError('Nenhum restaurante encontrado por perto. Escreve o nome para pesquisar.')
       }
     } catch {
       setGpsError('Não foi possível obter a localização.')
