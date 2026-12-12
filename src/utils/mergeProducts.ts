@@ -1,4 +1,5 @@
 import { grocy } from '../api/grocy'
+import { invalidateRecipeIngredients } from '../api/grocyCache'
 import { grocyConfig } from '../config/grocy'
 import type { Product, RecipeIngredient } from '../types/grocy'
 import { repointAliases } from '../features/receipt/receiptAliases'
@@ -109,6 +110,9 @@ export async function mergeProducts(
     }
   } catch {
     recipesWarned++
+  } finally {
+    // These writes bypass `grocy.*`, so tell the cache: every recipe's ingredient rows may have moved.
+    invalidateRecipeIngredients()
   }
 
   try {
@@ -127,7 +131,7 @@ export async function mergeProducts(
 }
 
 export async function listDespensaProductsForMerge(excludeId: number): Promise<Product[]> {
-  const all = await grocy.getProducts()
+  const all = await grocy.getProducts({ force: true })
   return all
     .filter(
       (p) =>

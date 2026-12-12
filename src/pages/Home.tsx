@@ -32,7 +32,7 @@ import {
   sortRecipes,
   type MealSortMode,
 } from '../utils/mealSort'
-import { asCoords, fetchHomeCoords, type HomeCoords } from '../utils/homeCoords'
+import { asCoords, fetchHomeCoords, peekHomeCoords, type HomeCoords } from '../utils/homeCoords'
 import type { NavigationFeedback, NavigationFeedbackState } from '../utils/navigationFeedback'
 import { rememberNavPath } from '../utils/navMemory'
 
@@ -109,8 +109,9 @@ export function Home() {
   const { favourites } = useFavourites()
   const { prefs, updatePref } = useDisplayPrefs()
   const { order: mealAccessOrder } = useMealAccessOrder()
-  const [recipes, setRecipes] = useState<Recipe[]>([])
-  const [loading, setLoading] = useState(true)
+  // Painted from the cache when there is one; the effect below revalidates silently.
+  const [recipes, setRecipes] = useState<Recipe[]>(() => grocy.peekRecipes() ?? [])
+  const [loading, setLoading] = useState(() => !grocy.peekRecipes())
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [searchParams, setSearchParams] = useSearchParams()
@@ -129,14 +130,14 @@ export function Home() {
   const [favouritesOnly, setFavouritesOnly] = useState(false)
   const [withImageOnly, setWithImageOnly] = useState(false)
   const [feedback, setFeedback] = useState<NavigationFeedback | null>(null)
-  const [homeCoords, setHomeCoords] = useState<HomeCoords | null>(null)
+  const [homeCoords, setHomeCoords] = useState<HomeCoords | null>(() => peekHomeCoords())
   const filterRef = useRef<HTMLDivElement>(null)
   const sortRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let mounted = true
     fetchHomeCoords().then((c) => {
-      if (mounted) setHomeCoords(c)
+      if (mounted && c) setHomeCoords(c)
     })
     return () => {
       mounted = false
@@ -199,11 +200,14 @@ export function Home() {
     favouritesOnly || withImageOnly || verificationFilters.size > 0
 
   const retryLoadRecipes = useCallback(() => {
-    setLoading(true)
+    // Anything already on screen stays put: no spinner, and a failed refresh stays silent.
+    if (!grocy.peekRecipes()) setLoading(true)
     setError(null)
     grocy.getRecipes()
       .then(setRecipes)
-      .catch((e: Error) => setError(e.message))
+      .catch((e: Error) => {
+        if (!grocy.peekRecipes()) setError(e.message)
+      })
       .finally(() => setLoading(false))
   }, [])
 

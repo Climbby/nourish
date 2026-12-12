@@ -476,7 +476,7 @@ export function ReceiptScanPage() {
       setWaitStageStartedAt(Date.now())
       let prodList = products
       if (prodList.length === 0) {
-        prodList = receiptProducts(await grocy.getProducts(), DESPENSA_GROUP_ID)
+        prodList = receiptProducts(await grocy.getProducts({ force: true }), DESPENSA_GROUP_ID)
         if (cancelled()) return
         setProducts(prodList)
         setProductsStatus('ready')

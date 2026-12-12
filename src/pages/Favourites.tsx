@@ -10,19 +10,22 @@ import { useDisplayPrefs } from '../hooks/useDisplayPrefs'
 import { parseDescription } from '../utils/parseDescription'
 
 export function Favourites() {
-  const [recipes, setRecipes] = useState<Recipe[]>([])
-  const [loading, setLoading] = useState(true)
+  // Painted from the cache when there is one; the effect below revalidates silently.
+  const [recipes, setRecipes] = useState<Recipe[]>(() => grocy.peekRecipes() ?? [])
+  const [loading, setLoading] = useState(() => !grocy.peekRecipes())
   const [error, setError] = useState<string | null>(null)
   const { favourites } = useFavourites()
   const { prefs } = useDisplayPrefs()
 
   const loadFavourites = useCallback(() => {
-    setLoading(true)
+    if (!grocy.peekRecipes()) setLoading(true)
     setError(null)
     grocy
       .getRecipes()
       .then(setRecipes)
-      .catch((e: Error) => setError(e.message))
+      .catch((e: Error) => {
+        if (!grocy.peekRecipes()) setError(e.message)
+      })
       .finally(() => setLoading(false))
   }, [])
 

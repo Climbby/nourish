@@ -140,7 +140,8 @@ export function EditMeal() {
       return
     }
 
-    Promise.all([grocy.getRecipe(numId), grocy.getProducts(), grocy.getStock()])
+    // force: the form is edited and saved back, so it must start from what Grocy has right now.
+    Promise.all([grocy.getRecipe(numId, { force: true }), grocy.getProducts(), grocy.getStock()])
       .then(([r, products, stock]) => {
         const despensa = products.filter(
           (p) => p.product_group_id === DESPENSA_GROUP_ID && p.active !== 0

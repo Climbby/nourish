@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { MealSortMode } from '../utils/mealSort'
 import { DEFAULT_MEAL_SORT } from '../utils/mealSort'
 import { useProfileScopedKey } from './useProfileScopedKey'
@@ -43,18 +43,26 @@ function load(key: string): DisplayPrefs {
 
 export function useDisplayPrefs() {
   const storageKey = useProfileScopedKey(LEGACY_KEY)
-  const [prefs, setPrefsState] = useState<DisplayPrefs>(() => load(storageKey))
-
-  useEffect(() => {
-    setPrefsState(load(storageKey))
-  }, [storageKey])
+  // Held together with the key it was read from: a profile switch swaps in the new profile's
+  // prefs during the same render instead of one frame later.
+  const [state, setState] = useState(() => ({ key: storageKey, value: load(storageKey) }))
+  let prefs = state.value
+  if (state.key !== storageKey) {
+    prefs = load(storageKey)
+    setState({ key: storageKey, value: prefs })
+  }
 
   const updatePref = useCallback(
     <K extends keyof DisplayPrefs>(key: K, value: DisplayPrefs[K]) => {
-      setPrefsState((prev) => {
-        const next = { ...prev, [key]: value }
-        localStorage.setItem(storageKey, JSON.stringify(next))
-        return next
+      setState((prev) => {
+        const base = prev.key === storageKey ? prev.value : load(storageKey)
+        const next = { ...base, [key]: value }
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(next))
+        } catch {
+          /* quota / private mode: pref still applies for this session */
+        }
+        return { key: storageKey, value: next }
       })
     },
     [storageKey]

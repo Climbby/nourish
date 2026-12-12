@@ -130,7 +130,8 @@ export async function commitReceiptLines(
   let rawProducts = opts?.products
   if (!rawProducts || rawProducts.length === 0) {
     try {
-      rawProducts = receiptProducts(await grocy.getProducts(), grocyConfig.despensaGroupId)
+      // force: matching against a cached list could miss a product added moments ago and duplicate it.
+      rawProducts = receiptProducts(await grocy.getProducts({ force: true }), grocyConfig.despensaGroupId)
     } catch {
       throw new Error('Não foi possível carregar os produtos. Nada foi guardado, tenta de novo.')
     }

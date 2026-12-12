@@ -5,7 +5,7 @@ import { useHouseholdProfiles } from '../hooks/useHouseholdProfiles'
 
 /** Active profile name (top-right of page headers); tap opens a bottom sheet to switch. */
 export function ProfileSwitcher() {
-  const { activeProfile } = useHouseholdProfiles()
+  const { activeProfile, activeId, loading } = useHouseholdProfiles()
   const [open, setOpen] = useState(false)
 
   return (
@@ -18,7 +18,9 @@ export function ProfileSwitcher() {
           activeProfile ? `Trocar perfil (activo: ${activeProfile.name})` : 'Escolher perfil'
         }
       >
-        <span className="truncate max-w-[8rem]">{activeProfile?.name ?? 'Escolher perfil'}</span>
+        <span className="truncate max-w-[8rem]">
+          {activeProfile?.name ?? (loading && activeId ? '…' : 'Escolher perfil')}
+        </span>
         <svg
           xmlns="http://www.w3.org/2000/svg"
           viewBox="0 0 24 24"

@@ -1,42 +1,41 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import {
-  clearActiveProfileId,
   createProfileId,
-  fetchHouseholdProfiles,
   getActiveProfileId,
+  getHouseholdProfilesSnapshot,
   nextProfileColor,
   onActiveProfileChange,
-  persistHouseholdProfiles,
+  refreshHouseholdProfiles,
+  saveHouseholdProfiles,
   setActiveProfileId,
+  subscribeHouseholdProfiles,
   type HouseholdProfile,
 } from '../utils/householdProfiles'
 
+/**
+ * Household profiles from the app-wide store (memory → localStorage → defaults): `profiles` is never
+ * empty on the first render, so the active profile's name shows immediately on every page. Mounting
+ * revalidates in the background (at most once per TTL); every mounted instance stays in sync.
+ */
 export function useHouseholdProfiles() {
-  const [profiles, setProfiles] = useState<HouseholdProfile[]>([])
+  const { profiles, resolved } = useSyncExternalStore(
+    subscribeHouseholdProfiles,
+    getHouseholdProfilesSnapshot,
+    getHouseholdProfilesSnapshot
+  )
   const [activeId, setActiveId] = useState<string | null>(() => getActiveProfileId())
-  const [loading, setLoading] = useState(true)
-
-  const refresh = useCallback(async () => {
-    setLoading(true)
-    try {
-      const list = await fetchHouseholdProfiles()
-      setProfiles(list)
-      const current = getActiveProfileId()
-      if (current && !list.some((p) => p.id === current)) {
-        clearActiveProfileId()
-        setActiveId(null)
-      }
-    } finally {
-      setLoading(false)
-    }
-  }, [])
 
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    void refreshHouseholdProfiles()
+  }, [])
 
   useEffect(() => onActiveProfileChange(setActiveId), [])
 
+  const refresh = useCallback(async () => {
+    await refreshHouseholdProfiles({ force: true })
+  }, [])
+
+  const loading = !resolved
   const activeProfile = profiles.find((p) => p.id === activeId) ?? null
 
   const selectProfile = useCallback((id: string) => {
@@ -44,37 +43,34 @@ export function useHouseholdProfiles() {
     setActiveId(id)
   }, [])
 
-  const saveProfiles = useCallback(async (next: HouseholdProfile[]) => {
-    setProfiles(next)
-    await persistHouseholdProfiles(next)
-  }, [])
+  const saveProfiles = useCallback((next: HouseholdProfile[]) => saveHouseholdProfiles(next), [])
 
   const renameProfile = useCallback(
     async (id: string, name: string) => {
       const trimmed = name.trim()
       if (!trimmed) return
-      const next = profiles.map((p) => (p.id === id ? { ...p, name: trimmed } : p))
-      await saveProfiles(next)
+      const current = getHouseholdProfilesSnapshot().profiles
+      await saveProfiles(current.map((p) => (p.id === id ? { ...p, name: trimmed } : p)))
     },
-    [profiles, saveProfiles]
+    [saveProfiles]
   )
 
   const addProfile = useCallback(
     async (name: string) => {
       const trimmed = name.trim()
       if (!trimmed) return null
+      const current = getHouseholdProfilesSnapshot().profiles
       let id = createProfileId(trimmed)
-      if (profiles.some((p) => p.id === id)) id = `${id}-${Date.now().toString(36).slice(-4)}`
+      if (current.some((p) => p.id === id)) id = `${id}-${Date.now().toString(36).slice(-4)}`
       const profile: HouseholdProfile = {
         id,
         name: trimmed,
-        color: nextProfileColor(profiles),
+        color: nextProfileColor(current),
       }
-      const next = [...profiles, profile]
-      await saveProfiles(next)
+      await saveProfiles([...current, profile])
       return profile
     },
-    [profiles, saveProfiles]
+    [saveProfiles]
   )
 
   return {

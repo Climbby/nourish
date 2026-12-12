@@ -11,6 +11,21 @@ import type {
 } from '../types/grocy'
 import { grocyConfig } from '../config/grocy'
 import { fetchWithRetry } from '../utils/fetchWithRetry'
+import type { GetOptions } from '../utils/swrCell'
+import {
+  forgetRecipe,
+  invalidateProducts,
+  invalidateRecipes,
+  invalidateStock,
+  patchRecipe,
+  peekRecipeAnywhere,
+  productsCache,
+  quantityUnitsCache,
+  recipeCache,
+  recipeIngredientsCache,
+  recipesCache,
+  stockCache,
+} from './grocyCache'
 
 function convertToWebP(file: File, quality = 0.85): Promise<Blob> {
   return new Promise((resolve, reject) => {
@@ -47,40 +62,92 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   return res.json() as Promise<T>
 }
 
+/**
+ * Reads of recipes, ingredients, products, stock and units are cached (see grocyCache.ts):
+ * `get*` returns a value younger than its TTL or revalidates (concurrent calls share one request),
+ * `peek*` returns the last known value synchronously (possibly stale, possibly undefined).
+ * Pass `{ force: true }` to skip the TTL. Every write below invalidates what it can change.
+ */
 export const grocy = {
-  getRecipes: () =>
-    apiFetch<Recipe[]>('/objects/recipes').then((all) => all.filter((r) => r.type === 'normal')),
+  getRecipes: (opts?: GetOptions) =>
+    recipesCache.get(
+      () => apiFetch<Recipe[]>('/objects/recipes').then((all) => all.filter((r) => r.type === 'normal')),
+      opts
+    ),
 
-  getRecipe: (id: number) => apiFetch<Recipe>(`/objects/recipes/${id}`),
+  peekRecipes: (): Recipe[] | undefined => recipesCache.peek(),
 
-  getRecipeIngredients: (recipeId: number) => {
-    const params = new URLSearchParams()
-    params.append('query[]', `recipe_id=${recipeId}`)
-    return apiFetch<RecipeIngredient[]>(`/objects/recipes_pos?${params.toString()}`)
-  },
+  getRecipe: (id: number, opts?: GetOptions) =>
+    recipeCache.get(id, () => apiFetch<Recipe>(`/objects/recipes/${id}`), opts),
 
-  getProducts: () => apiFetch<Product[]>('/objects/products'),
+  /** The single-recipe entry, falling back to the cached recipes list. */
+  peekRecipe: (id: number): Recipe | undefined => peekRecipeAnywhere(id),
 
+  getRecipeIngredients: (recipeId: number, opts?: GetOptions) =>
+    recipeIngredientsCache.get(
+      recipeId,
+      () => {
+        const params = new URLSearchParams()
+        params.append('query[]', `recipe_id=${recipeId}`)
+        return apiFetch<RecipeIngredient[]>(`/objects/recipes_pos?${params.toString()}`)
+      },
+      opts
+    ),
+
+  peekRecipeIngredients: (recipeId: number): RecipeIngredient[] | undefined =>
+    recipeIngredientsCache.peek(recipeId),
+
+  getProducts: (opts?: GetOptions) =>
+    productsCache.get(() => apiFetch<Product[]>('/objects/products'), opts),
+
+  peekProducts: (): Product[] | undefined => productsCache.peek(),
+
+  /** Not cached: callers read it to edit the product, so it is always current. */
   getProduct: (id: number) => apiFetch<Product>(`/objects/products/${id}`),
 
-  getQuantityUnits: () => apiFetch<QuantityUnit[]>('/objects/quantity_units'),
+  getQuantityUnits: (opts?: GetOptions) =>
+    quantityUnitsCache.get(() => apiFetch<QuantityUnit[]>('/objects/quantity_units'), opts),
 
-  createRecipe: (data: Partial<Recipe>) =>
-    apiFetch<{ created_object_id: number }>('/objects/recipes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    }),
+  peekQuantityUnits: (): QuantityUnit[] | undefined => quantityUnitsCache.peek(),
 
-  updateRecipe: (id: number, data: Partial<Recipe>) =>
-    apiFetch<void>(`/objects/recipes/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    }),
+  async createRecipe(data: Partial<Recipe>) {
+    try {
+      return await apiFetch<{ created_object_id: number }>('/objects/recipes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      })
+    } finally {
+      invalidateRecipes()
+    }
+  },
 
-  deleteRecipe: (id: number) =>
-    apiFetch<void>(`/objects/recipes/${id}`, { method: 'DELETE' }),
+  async updateRecipe(id: number, data: Partial<Recipe>) {
+    let ok = false
+    try {
+      await apiFetch<void>(`/objects/recipes/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      })
+      ok = true
+    } finally {
+      // A failed request may still have been applied: always go stale; only merge what we know landed.
+      if (ok) patchRecipe(id, data)
+      else invalidateRecipes(id)
+    }
+  },
+
+  async deleteRecipe(id: number) {
+    let ok = false
+    try {
+      await apiFetch<void>(`/objects/recipes/${id}`, { method: 'DELETE' })
+      ok = true
+    } finally {
+      if (ok) forgetRecipe(id)
+      else invalidateRecipes(id)
+    }
+  },
 
   deleteMealPlanEntry: (id: number) =>
     apiFetch<void>(`/objects/meal_plan/${id}`, { method: 'DELETE' }),
@@ -111,6 +178,7 @@ export const grocy = {
       body: webp,
     })
     if (!res.ok) throw new Error(`Photo upload failed: ${res.status}`)
+    invalidateRecipes()
     return b64
   },
 
@@ -139,24 +207,35 @@ export const grocy = {
     try { return atob(padded).endsWith('.webp') } catch { return false }
   },
 
-  createProduct: (data: Record<string, unknown>) =>
-    apiFetch<{ created_object_id: number }>('/objects/products', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    }),
+  async createProduct(data: Record<string, unknown>) {
+    try {
+      return await apiFetch<{ created_object_id: number }>('/objects/products', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      })
+    } finally {
+      invalidateProducts()
+    }
+  },
 
-  updateProduct: (id: number, data: Record<string, unknown>) =>
-    apiFetch<void>(`/objects/products/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    }),
+  async updateProduct(id: number, data: Record<string, unknown>) {
+    try {
+      await apiFetch<void>(`/objects/products/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      })
+    } finally {
+      invalidateProducts()
+    }
+  },
 
-  getStock: () => apiFetch<StockItem[]>('/stock'),
+  getStock: (opts?: GetOptions) => stockCache.get(() => apiFetch<StockItem[]>('/stock'), opts),
 
+  /** Always asks Grocy: callers (e.g. merging products) act on the amount they get back. */
   async getProductStockAmount(productId: number): Promise<{ amount: number; value: number }> {
-    const item = (await this.getStock()).find((s) => s.product_id === productId)
+    const item = (await this.getStock({ force: true })).find((s) => s.product_id === productId)
     if (item) return { amount: item.amount, value: item.value }
     const detail = await apiFetch<{ stock_amount: number; stock_value: number }>(
       `/stock/products/${productId}`
@@ -182,17 +261,21 @@ export const grocy = {
     })
   },
 
-  addStock: (id: number, amount: number, opts?: AddStockOptions) => {
+  async addStock(id: number, amount: number, opts?: AddStockOptions) {
     const body: Record<string, unknown> = { amount, transaction_type: 'purchase' }
     if (opts?.price != null) body.price = opts.price
     if (opts?.purchased_date) body.purchased_date = opts.purchased_date
     if (opts?.note) body.note = opts.note
     if (opts?.shopping_location_id != null) body.shopping_location_id = opts.shopping_location_id
-    return apiFetch<void>(`/stock/products/${id}/add`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
+    try {
+      await apiFetch<void>(`/stock/products/${id}/add`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    } finally {
+      invalidateStock()
+    }
   },
 
   getPriceHistory: (productId: number) =>
@@ -203,22 +286,37 @@ export const grocy = {
       }))
     ),
 
-  consumeStock: (id: number, amount: number) =>
-    apiFetch<void>(`/stock/products/${id}/consume`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount, transaction_type: 'consume', spoiled: false }),
-    }),
+  async consumeStock(id: number, amount: number) {
+    try {
+      await apiFetch<void>(`/stock/products/${id}/consume`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount, transaction_type: 'consume', spoiled: false }),
+      })
+    } finally {
+      invalidateStock()
+    }
+  },
 
-  setStockAmount: (id: number, newAmount: number) =>
-    apiFetch<void>(`/stock/products/${id}/inventory`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ new_amount: newAmount }),
-    }),
+  async setStockAmount(id: number, newAmount: number) {
+    try {
+      await apiFetch<void>(`/stock/products/${id}/inventory`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ new_amount: newAmount }),
+      })
+    } finally {
+      invalidateStock()
+    }
+  },
 
-  deleteProduct: (id: number) =>
-    apiFetch<void>(`/objects/products/${id}`, { method: 'DELETE' }),
+  async deleteProduct(id: number) {
+    try {
+      await apiFetch<void>(`/objects/products/${id}`, { method: 'DELETE' })
+    } finally {
+      invalidateProducts()
+    }
+  },
 
   getStockLog: (productId: number) => {
     const params = new URLSearchParams()
@@ -226,8 +324,13 @@ export const grocy = {
     return apiFetch<StockLogEntry[]>(`/objects/stock_log?${params.toString()}`)
   },
 
-  undoStockTransaction: (transactionId: string) =>
-    apiFetch<void>(`/stock/transactions/${transactionId}/undo`, { method: 'POST' }),
+  async undoStockTransaction(transactionId: string) {
+    try {
+      await apiFetch<void>(`/stock/transactions/${transactionId}/undo`, { method: 'POST' })
+    } finally {
+      invalidateStock()
+    }
+  },
 
   getAllStockLog: () => apiFetch<StockLogEntry[]>('/objects/stock_log'),
 

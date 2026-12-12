@@ -17,9 +17,13 @@ import { getLastNavPath } from '../utils/navMemory'
 import { ingredientDisplayName } from '../utils/despensaAnalytics'
 import { displayNameForIngredient } from '../utils/ingredientMatch'
 import { useGenericoFavorites } from '../hooks/useGenericoFavorites'
-import { asCoords, fetchHomeCoords } from '../utils/homeCoords'
+import { asCoords, fetchHomeCoords, peekHomeCoords } from '../utils/homeCoords'
 import { distanceFromHome, formatDistanceKm, mapsPlaceUrl, resolveLocalityLabel } from '../utils/locality'
 import { getCurrentPosition } from '../utils/supermarketSearch'
+
+function indexById<T extends { id: number }>(rows: T[] | undefined): Record<number, T> {
+  return Object.fromEntries((rows ?? []).map((row) => [row.id, row]))
+}
 
 function PencilIcon() {
   return (
@@ -200,11 +204,19 @@ export function MealDetail() {
   const { isFavourite, toggle } = useFavourites()
   const { favorites } = useGenericoFavorites()
   const showPrices = useShowPrices()
-  const [recipe, setRecipe] = useState<Recipe | null>(null)
-  const [ingredients, setIngredients] = useState<RecipeIngredient[]>([])
-  const [products, setProducts] = useState<Record<number, Product>>({})
-  const [units, setUnits] = useState<Record<number, QuantityUnit>>({})
-  const [loading, setLoading] = useState(true)
+  const numericId = id ? parseInt(id, 10) : NaN
+  // Everything below starts from the cache (the meal card already carried most of it), so opening a
+  // meal paints on frame 0; the effects revalidate silently and only swap in what changed.
+  const [recipe, setRecipe] = useState<Recipe | null>(() => grocy.peekRecipe(numericId) ?? null)
+  const [ingredients, setIngredients] = useState<RecipeIngredient[]>(
+    () => grocy.peekRecipeIngredients(numericId) ?? []
+  )
+  const [products, setProducts] = useState<Record<number, Product>>(() => indexById(grocy.peekProducts()))
+  const [units, setUnits] = useState<Record<number, QuantityUnit>>(() => indexById(grocy.peekQuantityUnits()))
+  const [lookupsReady, setLookupsReady] = useState(
+    () => grocy.peekProducts() !== undefined && grocy.peekQuantityUnits() !== undefined
+  )
+  const [loading, setLoading] = useState(() => !grocy.peekRecipe(numericId))
   const [error, setError] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -213,7 +225,19 @@ export function MealDetail() {
   const [kitchenStep, setKitchenStep] = useState(0)
   const [distanceLabel, setDistanceLabel] = useState<string | null>(null)
   const [localityLabel, setLocalityLabel] = useState<string | null>(null)
-  const [allRecipes, setAllRecipes] = useState<Recipe[]>([])
+  const [allRecipes, setAllRecipes] = useState<Recipe[]>(() => grocy.peekRecipes() ?? [])
+
+  // Moving between sibling meals reuses this component: swap in the new meal's cached data during
+  // render, so the previous meal never shows for a frame and no spinner flashes.
+  const [shownId, setShownId] = useState(id)
+  if (shownId !== id) {
+    const cached = grocy.peekRecipe(numericId)
+    setShownId(id)
+    setRecipe(cached ?? null)
+    setIngredients(grocy.peekRecipeIngredients(numericId) ?? [])
+    setLoading(!cached)
+    setError(null)
+  }
 
   useEffect(() => {
     let mounted = true
@@ -239,6 +263,13 @@ export function MealDetail() {
   )
   const mealLat = parsed?.locationCoords?.latitude
   const mealLon = parsed?.locationCoords?.longitude
+
+  // Distance from the last known home zone, available on frame 0; GPS / a fresh home zone refine it.
+  const cachedDistanceLabel = useMemo(() => {
+    if (mealLat == null || mealLon == null) return null
+    const meters = distanceFromHome(asCoords(peekHomeCoords()), { latitude: mealLat, longitude: mealLon })
+    return meters != null ? formatDistanceKm(meters) : null
+  }, [mealLat, mealLon])
 
   useEffect(() => {
     if (mealLat == null || mealLon == null) {
@@ -305,20 +336,32 @@ export function MealDetail() {
     }
 
     let mounted = true
-    setLoading(true)
+    // Already showing this meal from the cache: revalidate without a spinner, and keep what is on
+    // screen if the refresh fails.
+    const showing = grocy.peekRecipe(numId) !== undefined
+    if (!showing) setLoading(true)
     setError(null)
-    Promise.all([grocy.getRecipe(numId), grocy.getRecipeIngredients(numId)])
-      .then(async ([r, ingrs]) => {
+    Promise.all([
+      grocy.getRecipe(numId),
+      grocy.getRecipeIngredients(numId),
+      grocy.getProducts(),
+      grocy.getQuantityUnits(),
+    ])
+      .then(([r, ingrs, prods, qus]) => {
         if (!mounted) return
         setRecipe(r)
         setIngredients(ingrs)
-        const [prods, qus] = await Promise.all([grocy.getProducts(), grocy.getQuantityUnits()])
-        if (!mounted) return
-        setProducts(Object.fromEntries(prods.map((p) => [p.id, p])))
-        setUnits(Object.fromEntries(qus.map((u) => [u.id, u])))
+        setProducts(indexById(prods))
+        setUnits(indexById(qus))
+        setLookupsReady(true)
       })
-      .catch((e: Error) => { if (mounted) setError(e.message) })
-      .finally(() => { if (mounted) setLoading(false) })
+      .catch((e: Error) => { if (mounted && !showing) setError(e.message) })
+      .finally(() => {
+        if (!mounted) return
+        setLoading(false)
+        // Whatever happened, stop showing placeholders for names: fall back to "Produto N".
+        setLookupsReady(true)
+      })
     return () => { mounted = false }
   }, [id])
 
@@ -403,7 +446,7 @@ export function MealDetail() {
       : null
   const stepLines = restaurant ? [] : parseSteps(steps)
   const showPrice = showPrices && price !== null
-  const placeLine = [distanceLabel, shownLocality].filter(Boolean).join(' · ')
+  const placeLine = [distanceLabel ?? cachedDistanceLabel, shownLocality].filter(Boolean).join(' · ')
   const hasPlace = restaurant && !!(restaurantName || parsed.locationCoords)
   const meta = [
     mealOriginLabel(origin),
@@ -481,9 +524,16 @@ export function MealDetail() {
                   <li key={ing.id} className="flex items-center gap-2 text-sm">
                     <span className="w-1.5 h-1.5 rounded-full bg-nourish-primary flex-shrink-0" />
                     <span className="text-nourish-text">
-                      {product
-                        ? ingredientDisplayName(product.name, product.description)
-                        : `Produto ${ing.product_id}`}
+                      {product ? (
+                        ingredientDisplayName(product.name, product.description)
+                      ) : lookupsReady ? (
+                        `Produto ${ing.product_id}`
+                      ) : (
+                        <span
+                          className="inline-block h-3.5 w-28 rounded bg-nourish-surface-high animate-pulse align-middle"
+                          aria-hidden
+                        />
+                      )}
                     </span>
                     {ing.amount > 0 && (
                       <span className="ml-auto text-nourish-text-dim text-xs tabular-nums">

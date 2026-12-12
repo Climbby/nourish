@@ -201,6 +201,8 @@ describe('commitReceiptLines never duplicates or overwrites the wrong product', 
     const res = await commit([makeLine({ receiptName: 'AGUA NASC AUCH 15L', generico: 'Água' })], [])
 
     expect(mockGetProducts).toHaveBeenCalledTimes(1)
+    // Never matched against a cached list: a product added moments ago would be duplicated.
+    expect(mockGetProducts).toHaveBeenCalledWith({ force: true })
     expect(mockCreateProduct).not.toHaveBeenCalled()
     expect(res.succeeded).toEqual([{ lineId: 'line-1', productId: 11, created: false }])
   })
