@@ -263,10 +263,14 @@ export function Home() {
     })
     const sorted = sortRecipes(list, parsedById, effectiveSort, mealAccessOrder, asCoords(homeCoords))
     if (originFilter !== 'restaurante') return sorted
-    return clusterByRestaurant(sorted, (r) => {
-      const parsed = parsedById.get(r.id)
-      return eatOutRestaurantName(parsed?.origin, parsed?.location)
-    })
+    return clusterByRestaurant(
+      sorted,
+      (r) => {
+        const parsed = parsedById.get(r.id)
+        return eatOutRestaurantName(parsed?.origin, parsed?.location)
+      },
+      (r) => parsedById.get(r.id)?.locationCoords
+    )
   }, [
     recipes,
     query,

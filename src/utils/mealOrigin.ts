@@ -58,42 +58,14 @@ function normalizeLocation(value: string | null | undefined): string {
     .replace(/\s+/g, ' ')
 }
 
-/**
- * Keeps the input order, but pulls every item from the same restaurant together
- * at the first place that restaurant appears. Items without a location stay put.
- */
-export function clusterByRestaurant<T>(
-  items: T[],
-  getLocation: (item: T) => string | null | undefined
-): T[] {
-  const keys = items.map((item) => normalizeLocation(getLocation(item)))
-  const groups = new Map<string, T[]>()
-  items.forEach((item, i) => {
-    const key = keys[i]
-    if (!key) return
-    const group = groups.get(key)
-    if (group) group.push(item)
-    else groups.set(key, [item])
-  })
-  const emitted = new Set<string>()
-  const out: T[] = []
-  items.forEach((item, i) => {
-    const key = keys[i]
-    if (!key) {
-      out.push(item)
-      return
-    }
-    if (emitted.has(key)) return
-    emitted.add(key)
-    out.push(...groups.get(key)!)
-  })
-  return out
-}
-
 type Coords = { latitude: number; longitude: number }
 
-/** Two eat-out meals whose pins are this close are treated as the same place. */
-export const SAME_RESTAURANT_RADIUS_M = 120
+/**
+ * Two eat-out meals whose pins are this close are treated as the same spot —
+ * wide enough for a whole shopping centre / food court (e.g. Forum Coimbra),
+ * tight enough to keep separate neighbourhoods apart.
+ */
+export const SAME_PLACE_RADIUS_M = 200
 
 function usableCoords(c: Coords | null | undefined): c is Coords {
   return (
@@ -106,14 +78,86 @@ function usableCoords(c: Coords | null | undefined): c is Coords {
   )
 }
 
+function samePlace(a: Coords | null, b: Coords | null): boolean {
+  return a != null && b != null && haversineM(a, b) <= SAME_PLACE_RADIUS_M
+}
+
+/**
+ * Keeps the input order, but pulls every item from the same place together at
+ * the first place it appears. A place is the same normalized restaurant name or,
+ * when `getCoords` is given, pins within {@link SAME_PLACE_RADIUS_M} of each other
+ * (transitively — every restaurant in one food court ends up together). Inside a
+ * place, dishes of the same restaurant stay together. Items with neither a name
+ * nor usable coordinates stay put.
+ */
+export function clusterByRestaurant<T>(
+  items: T[],
+  getLocation: (item: T) => string | null | undefined,
+  getCoords?: (item: T) => Coords | null | undefined
+): T[] {
+  const names = items.map((item) => normalizeLocation(getLocation(item)))
+  const coords = items.map((item) => {
+    const c = getCoords?.(item)
+    return usableCoords(c) ? c : null
+  })
+
+  // Union-find over item indexes.
+  const parent = items.map((_, i) => i)
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]]
+      i = parent[i]
+    }
+    return i
+  }
+  const union = (a: number, b: number) => {
+    const ra = find(a)
+    const rb = find(b)
+    if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb)
+  }
+  const firstByName = new Map<string, number>()
+  names.forEach((name, i) => {
+    if (!name) return
+    const first = firstByName.get(name)
+    if (first === undefined) firstByName.set(name, i)
+    else union(first, i)
+  })
+  for (let i = 0; i < items.length; i++) {
+    if (!coords[i]) continue
+    for (let j = i + 1; j < items.length; j++) {
+      if (samePlace(coords[i], coords[j])) union(i, j)
+    }
+  }
+
+  // Per place: restaurants in order of first appearance, dishes in input order.
+  const places = new Map<number, Map<string, T[]>>()
+  items.forEach((item, i) => {
+    const root = find(i)
+    const sub = names[i] || `#${i}` // unnamed pins are their own sub-group
+    let restaurants = places.get(root)
+    if (!restaurants) places.set(root, (restaurants = new Map()))
+    const group = restaurants.get(sub)
+    if (group) group.push(item)
+    else restaurants.set(sub, [item])
+  })
+
+  const emitted = new Set<number>()
+  const out: T[] = []
+  items.forEach((_, i) => {
+    const root = find(i)
+    if (emitted.has(root)) return
+    emitted.add(root)
+    for (const group of places.get(root)!.values()) out.push(...group)
+  })
+  return out
+}
+
 interface RestaurantKey {
   name: string
   coords: Coords | null
 }
 
-function restaurantKey(recipe: Recipe): RestaurantKey | null {
-  const parsed = parseDescription(recipe.description ?? '')
-  if (parsed.category !== 'Completa' || !isRestaurantMeal(parsed.origin)) return null
+function keyFromParsed(parsed: ReturnType<typeof parseDescription>): RestaurantKey {
   return {
     name: normalizeLocation(eatOutRestaurantName(parsed.origin, parsed.location)),
     coords: usableCoords(parsed.locationCoords) ? parsed.locationCoords : null,
@@ -123,30 +167,47 @@ function restaurantKey(recipe: Recipe): RestaurantKey | null {
 function sameRestaurant(a: RestaurantKey, b: RestaurantKey): boolean {
   // Same normalized name (as clusterByRestaurant groups them on Refeições).
   if (a.name && a.name === b.name) return true
-  if (!a.coords || !b.coords) return false
-  if (haversineM(a.coords, b.coords) > SAME_RESTAURANT_RADIUS_M) return false
+  if (!samePlace(a.coords, b.coords)) return false
   // Pins agree: accept when a name is missing or one spelling contains the other
-  // ("Tasca do Zé" vs "Tasca do Zé Lisboa"); two distinct names next door stay apart.
+  // ("Tasca do Zé" vs "Tasca do Zé Lisboa"); two distinct names next door are
+  // different restaurants at the same spot.
   if (!a.name || !b.name) return true
   return a.name.includes(b.name) || b.name.includes(a.name)
 }
 
+export interface SiblingMeal {
+  recipe: Recipe
+  /** `true` for the same restaurant, `false` for another restaurant at the same spot. */
+  sameRestaurant: boolean
+  /** The sibling's restaurant name as typed, if any. */
+  restaurantName: string | null
+}
+
 /**
- * Other visible (`Completa`) restaurant meals from the same place as `current`,
- * in the order given. Empty when `current` is not an eat-out meal or has
- * neither a restaurant name nor usable coordinates.
+ * Other visible (`Completa`) restaurant meals from the same place as `current`:
+ * the same restaurant (by name or pin) or another restaurant whose pin is within
+ * {@link SAME_PLACE_RADIUS_M} (same food court / street corner). Same-restaurant
+ * dishes come first, then the neighbours, each in the order given. Empty when
+ * `current` is not an eat-out meal or has neither a name nor usable coordinates.
  */
-export function otherMealsAtSameRestaurant(current: Recipe, all: Recipe[]): Recipe[] {
+export function otherMealsAtSameRestaurant(current: Recipe, all: Recipe[]): SiblingMeal[] {
   const parsed = parseDescription(current.description ?? '')
   if (!isRestaurantMeal(parsed.origin)) return []
-  const key: RestaurantKey = {
-    name: normalizeLocation(eatOutRestaurantName(parsed.origin, parsed.location)),
-    coords: usableCoords(parsed.locationCoords) ? parsed.locationCoords : null,
-  }
+  const key = keyFromParsed(parsed)
   if (!key.name && !key.coords) return []
-  return all.filter((other) => {
-    if (other.id === current.id) return false
-    const otherKey = restaurantKey(other)
-    return otherKey != null && sameRestaurant(key, otherKey)
-  })
+  const same: SiblingMeal[] = []
+  const nearby: SiblingMeal[] = []
+  for (const other of all) {
+    if (other.id === current.id) continue
+    const otherParsed = parseDescription(other.description ?? '')
+    if (otherParsed.category !== 'Completa' || !isRestaurantMeal(otherParsed.origin)) continue
+    const otherKey = keyFromParsed(otherParsed)
+    const restaurantName = eatOutRestaurantName(otherParsed.origin, otherParsed.location)
+    if (sameRestaurant(key, otherKey)) {
+      same.push({ recipe: other, sameRestaurant: true, restaurantName })
+    } else if (samePlace(key.coords, otherKey.coords)) {
+      nearby.push({ recipe: other, sameRestaurant: false, restaurantName })
+    }
+  }
+  return [...same, ...nearby]
 }

@@ -133,7 +133,16 @@ function PlateIcon() {
   )
 }
 
-function SiblingMealRow({ recipe, showPrices }: { recipe: Recipe; showPrices: boolean }) {
+function SiblingMealRow({
+  recipe,
+  restaurantName,
+  showPrices,
+}: {
+  recipe: Recipe
+  /** Shown under the dish when it is from another restaurant at the same spot. */
+  restaurantName: string | null
+  showPrices: boolean
+}) {
   const { price } = parseDescription(recipe.description ?? '')
   return (
     <li>
@@ -155,8 +164,13 @@ function SiblingMealRow({ recipe, showPrices }: { recipe: Recipe; showPrices: bo
             <PlateIcon />
           </span>
         )}
-        <span className="min-w-0 flex-1 text-sm font-medium leading-snug text-nourish-text line-clamp-2 break-words">
-          {recipe.name}
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium leading-snug text-nourish-text line-clamp-2 break-words">
+            {recipe.name}
+          </span>
+          {restaurantName && (
+            <span className="block text-xs text-nourish-text-dim truncate">{restaurantName}</span>
+          )}
         </span>
         {showPrices && price !== null && (
           <span className="shrink-0 text-sm text-nourish-text-dim tabular-nums">€{price.toFixed(2)}</span>
@@ -280,6 +294,7 @@ export function MealDetail() {
     () => (recipe ? otherMealsAtSameRestaurant(recipe, allRecipes) : []),
     [recipe, allRecipes]
   )
+  const siblingsMixed = siblings.some((s) => !s.sameRestaurant)
 
   useEffect(() => {
     const numId = id ? parseInt(id, 10) : NaN
@@ -548,10 +563,21 @@ export function MealDetail() {
 
         {restaurant && siblings.length > 0 && (
           <section className="border-t border-nourish-border pt-5">
-            <h3 className="font-semibold text-nourish-text mb-2">Mais deste restaurante</h3>
+            <h3 className="font-semibold text-nourish-text mb-2">
+              {siblingsMixed ? 'Mais neste local' : 'Mais deste restaurante'}
+            </h3>
             <ul className="space-y-1">
               {siblings.map((other) => (
-                <SiblingMealRow key={other.id} recipe={other} showPrices={showPrices} />
+                <SiblingMealRow
+                  key={other.recipe.id}
+                  recipe={other.recipe}
+                  restaurantName={
+                    siblingsMixed && !other.sameRestaurant && other.restaurantName
+                      ? other.restaurantName
+                      : null
+                  }
+                  showPrices={showPrices}
+                />
               ))}
             </ul>
           </section>
