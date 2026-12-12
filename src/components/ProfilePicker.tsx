@@ -1,20 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useHouseholdProfiles } from '../hooks/useHouseholdProfiles'
-import type { HouseholdProfile } from '../utils/householdProfiles'
-
-function Avatar({ profile, selected }: { profile: HouseholdProfile; selected?: boolean }) {
-  return (
-    <span
-      className={`inline-flex h-16 w-16 items-center justify-center rounded-full text-xl font-bold text-nourish-bg ${
-        selected ? 'ring-2 ring-nourish-primary ring-offset-2 ring-offset-nourish-bg' : ''
-      }`}
-      style={{ backgroundColor: profile.color }}
-      aria-hidden
-    >
-      {profile.name.trim().charAt(0).toUpperCase() || '?'}
-    </span>
-  )
-}
 
 interface ProfilePickerProps {
   /** Compact mode for settings (no full-screen). */
@@ -57,23 +42,28 @@ export function ProfilePicker({ embedded = false, onPicked }: ProfilePickerProps
       {loading ? (
         <p className="text-sm text-nourish-text-dim text-center">A carregar…</p>
       ) : (
-        <div className="grid grid-cols-2 gap-3">
-          {profiles.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => {
-                selectProfile(p.id)
-                onPicked?.()
-              }}
-              className="flex flex-col items-center gap-2 p-3 rounded-2xl w-full bg-nourish-surface border border-nourish-border active:border-nourish-primary focus:outline-none focus:ring-2 focus:ring-nourish-primary"
-            >
-              <Avatar profile={p} selected={activeId === p.id} />
-              <span className="text-sm font-semibold text-nourish-text truncate max-w-full">
+        <div className="grid grid-cols-2 gap-3" role="group" aria-label="Perfis">
+          {profiles.map((p) => {
+            const active = activeId === p.id
+            return (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  selectProfile(p.id)
+                  onPicked?.()
+                }}
+                className={`min-h-12 rounded-xl px-3 text-sm font-semibold truncate border transition-colors focus:outline-none focus:ring-2 focus:ring-nourish-primary ${
+                  active
+                    ? 'bg-nourish-primary text-nourish-on-primary border-nourish-primary'
+                    : 'bg-nourish-surface text-nourish-text border-nourish-border active:border-nourish-primary'
+                }`}
+              >
                 {p.name}
-              </span>
-            </button>
-          ))}
+              </button>
+            )
+          })}
         </div>
       )}
 

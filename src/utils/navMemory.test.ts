@@ -23,9 +23,9 @@ describe('navMemory', () => {
   })
 
   it('remembers profile and meals paths with query', () => {
-    rememberNavPath('profile', '/profile?tab=resumo')
+    rememberNavPath('profile', '/profile')
     rememberNavPath('meals', '/meals?origem=restaurante')
-    expect(getLastNavPath('profile')).toBe('/profile?tab=resumo')
+    expect(getLastNavPath('profile')).toBe('/profile')
     expect(getLastNavPath('meals')).toBe('/meals?origem=restaurante')
   })
 
