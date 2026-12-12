@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import type { Coords } from '../utils/locality'
-import { suggestRestaurantAt } from '../utils/locality'
+import { useEffect, useRef, useState } from 'react'
+import type { Coords, NearbyRestaurant } from '../utils/locality'
+import { findNearbyRestaurants, formatDistanceKm, searchRestaurants } from '../utils/locality'
 import { getCurrentPosition } from '../utils/supermarketSearch'
 
 interface Props {
@@ -9,30 +9,38 @@ interface Props {
   onChange: (restaurant: string, coords: Coords | null) => void
   labelClass: string
   inputClass: string
+  biasCoords?: Coords | null
 }
 
-/** Eat-out identity: typed restaurant name. GPS is optional, used for distance. */
+/** Eat-out identity: restaurant name + optional GPS (map directions and distance). */
 export function MealRestaurantField({
   restaurant,
   coords,
   onChange,
   labelClass,
   inputClass,
+  biasCoords,
 }: Props) {
   const [loading, setLoading] = useState(false)
   const [gpsError, setGpsError] = useState<string | null>(null)
+  const [nearby, setNearby] = useState<NearbyRestaurant[]>([])
+  const [matches, setMatches] = useState<NearbyRestaurant[]>([])
+  const suppressSearch = useRef(false)
 
   async function handleHere() {
     setLoading(true)
     setGpsError(null)
     try {
       const next = await getCurrentPosition()
-      let name = restaurant
-      if (!name.trim()) {
-        const suggested = await suggestRestaurantAt(next)
-        if (suggested) name = suggested
+      const found = await findNearbyRestaurants(next)
+      setNearby(found)
+      setMatches([])
+      if (!restaurant.trim() && found.length > 0) {
+        suppressSearch.current = true
+        onChange(found[0].name, found[0].coords)
+      } else {
+        onChange(restaurant, next)
       }
-      onChange(name, next)
     } catch {
       setGpsError('Não foi possível obter a localização.')
     } finally {
@@ -40,11 +48,39 @@ export function MealRestaurantField({
     }
   }
 
+  function pick(item: NearbyRestaurant) {
+    suppressSearch.current = true
+    onChange(item.name, item.coords)
+    setNearby([])
+    setMatches([])
+  }
+
+  useEffect(() => {
+    if (suppressSearch.current) {
+      suppressSearch.current = false
+      return
+    }
+    const value = restaurant.trim()
+    if (value.length < 2) {
+      setMatches([])
+      return
+    }
+    let cancelled = false
+    const timer = setTimeout(() => {
+      searchRestaurants(value, coords ?? biasCoords).then((res) => {
+        if (!cancelled) setMatches(res)
+      })
+    }, 350)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restaurant])
+
   return (
     <div className="space-y-2">
-      <label className={labelClass}>
-        Restaurante
-      </label>
+      <label className={labelClass}>Restaurante</label>
       <input
         type="text"
         value={restaurant}
@@ -54,6 +90,24 @@ export function MealRestaurantField({
         enterKeyHint="done"
         className={inputClass}
       />
+      {matches.length > 0 && (
+        <ul className="border border-nourish-border bg-nourish-surface rounded-xl divide-y divide-nourish-border overflow-hidden">
+          {matches.map((m) => (
+            <li key={m.id}>
+              <button
+                type="button"
+                onClick={() => pick(m)}
+                className="w-full text-left px-3 py-2 focus:outline-none focus:bg-nourish-surface-high hover:bg-nourish-surface-high"
+              >
+                <span className="block text-sm text-nourish-text font-medium">{m.name}</span>
+                {m.subtitle && (
+                  <span className="block text-[11px] text-nourish-text-dim">{m.subtitle}</span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -67,10 +121,25 @@ export function MealRestaurantField({
         </button>
         {coords && (
           <p className="text-[11px] text-nourish-text-dim leading-snug">
-            GPS guardado para a distância
+            Localização guardada (mapa e distância)
           </p>
         )}
       </div>
+      {nearby.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {nearby.map((n) => (
+            <button
+              key={n.id}
+              type="button"
+              onClick={() => pick(n)}
+              className="px-3 py-1.5 rounded-full bg-nourish-surface-high border border-nourish-border text-nourish-text text-xs font-medium focus:outline-none focus:ring-2 focus:ring-nourish-primary"
+            >
+              {n.name}
+              {n.distanceM != null ? ` · ${formatDistanceKm(n.distanceM)}` : ''}
+            </button>
+          ))}
+        </div>
+      )}
       {gpsError && <p className="text-xs text-red-400">{gpsError}</p>}
     </div>
   )

@@ -44,3 +44,44 @@ export function mealMatchesSearch(
   const restaurant = eatOutRestaurantName(origin, location)
   return restaurant != null && restaurant.toLowerCase().includes(q)
 }
+
+function normalizeLocation(value: string | null | undefined): string {
+  return (value ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+}
+
+/**
+ * Keeps the input order, but pulls every item from the same restaurant together
+ * at the first place that restaurant appears. Items without a location stay put.
+ */
+export function clusterByRestaurant<T>(
+  items: T[],
+  getLocation: (item: T) => string | null | undefined
+): T[] {
+  const keys = items.map((item) => normalizeLocation(getLocation(item)))
+  const groups = new Map<string, T[]>()
+  items.forEach((item, i) => {
+    const key = keys[i]
+    if (!key) return
+    const group = groups.get(key)
+    if (group) group.push(item)
+    else groups.set(key, [item])
+  })
+  const emitted = new Set<string>()
+  const out: T[] = []
+  items.forEach((item, i) => {
+    const key = keys[i]
+    if (!key) {
+      out.push(item)
+      return
+    }
+    if (emitted.has(key)) return
+    emitted.add(key)
+    out.push(...groups.get(key)!)
+  })
+  return out
+}

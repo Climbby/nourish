@@ -25,7 +25,9 @@ interface PhotonReverseFeature {
     county?: string
     state?: string
     district?: string
+    street?: string
   }
+  geometry?: { coordinates?: [number, number] }
 }
 
 const FOOD_PLACE_VALUES = new Set([
@@ -40,9 +42,10 @@ const FOOD_PLACE_VALUES = new Set([
   'canteen',
 ])
 
-interface PhotonReverseResponse {
+interface PhotonResponse {
   features?: PhotonReverseFeature[]
 }
+interface PhotonReverseResponse extends PhotonResponse {}
 
 /** Build "Condeixa, Coimbra" from Photon reverse properties. */
 export function localityLabelFromPhotonProps(
@@ -103,47 +106,199 @@ export async function reverseGeocodeLocality(coords: Coords): Promise<LocalityRe
   return { label, coords }
 }
 
-const NEAR_RESTAURANT_M = 150
+export function mapsDirectionsUrl(opts: {
+  coords?: Coords | null
+  label?: string | null
+}): string | null {
+  const { coords, label } = opts
+  if (coords && Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${coords.latitude},${coords.longitude}`
+  }
+  const text = label?.trim()
+  if (text) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(text)}`
+  }
+  return null
+}
+
+export interface NearbyRestaurant {
+  id: string
+  name: string
+  subtitle?: string
+  coords: Coords
+  distanceM?: number
+}
+
+interface OverpassElement {
+  type?: string
+  id?: number
+  lat?: number
+  lon?: number
+  center?: { lat?: number; lon?: number }
+  tags?: Record<string, string | undefined>
+}
+
+function validCoords(c: Coords | null | undefined): c is Coords {
+  return !!c && Number.isFinite(c.latitude) && Number.isFinite(c.longitude)
+}
+
+async function overpassNearby(coords: Coords, radiusM: number): Promise<NearbyRestaurant[]> {
+  const query =
+    `[out:json][timeout:5];(nwr(around:${radiusM},${coords.latitude},${coords.longitude})` +
+    `["amenity"~"^(restaurant|cafe|fast_food|bar|pub|food_court|biergarten|ice_cream|canteen)$"]["name"];);out center 15;`
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 6000)
+  try {
+    const res = await fetch('https://overpass-api.de/api/interpreter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: `data=${encodeURIComponent(query)}`,
+      signal: controller.signal,
+    })
+    if (!res.ok) return []
+    const data = (await res.json()) as { elements?: OverpassElement[] }
+    const out: NearbyRestaurant[] = []
+    for (const el of data.elements ?? []) {
+      const name = (el.tags?.name ?? '').trim()
+      const lat = el.type === 'node' ? el.lat : el.center?.lat
+      const lon = el.type === 'node' ? el.lon : el.center?.lon
+      if (!name || typeof lat !== 'number' || typeof lon !== 'number') continue
+      const c = { latitude: lat, longitude: lon }
+      const distanceM = haversineM(coords, c)
+      if (distanceM > radiusM) continue
+      const street = (el.tags?.['addr:street'] ?? '').trim()
+      out.push({
+        id: `osm-${el.type ?? 'x'}-${el.id ?? `${lat},${lon}`}`,
+        name,
+        subtitle: street || undefined,
+        coords: c,
+        distanceM,
+      })
+    }
+    return out
+  } catch {
+    return []
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function photonReverseNearby(coords: Coords, radiusM: number): Promise<NearbyRestaurant[]> {
+  const url = new URL('https://photon.komoot.io/reverse')
+  url.searchParams.set('lon', String(coords.longitude))
+  url.searchParams.set('lat', String(coords.latitude))
+  url.searchParams.set('lang', 'pt')
+  url.searchParams.set('limit', '5')
+  try {
+    const res = await fetch(url.toString(), { headers: { Accept: 'application/json' } })
+    if (!res.ok) return []
+    const data = (await res.json()) as PhotonResponse
+    const out: NearbyRestaurant[] = []
+    for (const f of data.features ?? []) {
+      const name = restaurantNameFromPhotonProps(f.properties ?? {})
+      if (!name) continue
+      const pair = f.geometry?.coordinates
+      let c = coords
+      let distanceM: number | undefined
+      if (pair && Number.isFinite(pair[0]) && Number.isFinite(pair[1])) {
+        c = { latitude: pair[1], longitude: pair[0] }
+        distanceM = haversineM(coords, c)
+        if (distanceM > radiusM) continue
+      }
+      out.push({
+        id: `photon-${name}-${c.latitude},${c.longitude}`,
+        name,
+        subtitle: photonSubtitle(f.properties ?? {}),
+        coords: c,
+        distanceM,
+      })
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+function photonSubtitle(p: NonNullable<PhotonReverseFeature['properties']>): string | undefined {
+  const street = (p.street ?? '').trim()
+  const city = (p.city || p.town || p.village || p.locality || '').trim()
+  if (street && city) return `${street}, ${city}`
+  return street || city || localityLabelFromPhotonProps(p) || undefined
+}
+
+function dedupeByName(items: NearbyRestaurant[]): NearbyRestaurant[] {
+  const best = new Map<string, NearbyRestaurant>()
+  for (const item of items) {
+    const key = item.name.trim().toLowerCase()
+    const prev = best.get(key)
+    if (!prev || (item.distanceM ?? Infinity) < (prev.distanceM ?? Infinity)) best.set(key, item)
+  }
+  return [...best.values()]
+}
+
+/** Restaurants / cafes near the given point, closest first. */
+export async function findNearbyRestaurants(
+  coords: Coords,
+  radiusM = 150
+): Promise<NearbyRestaurant[]> {
+  const sortAndCut = (items: NearbyRestaurant[]) =>
+    dedupeByName(items)
+      .sort((a, b) => (a.distanceM ?? Infinity) - (b.distanceM ?? Infinity))
+      .slice(0, 6)
+  const primary = sortAndCut(await overpassNearby(coords, radiusM))
+  if (primary.length > 0) return primary
+  return sortAndCut(await photonReverseNearby(coords, radiusM))
+}
 
 /** Nearby restaurant/cafe name for Estou aqui — never a city/locality label. */
 export async function suggestRestaurantAt(coords: Coords): Promise<string | null> {
-  const props = await photonReverseProps(coords)
-  if (props) {
-    const fromReverse = restaurantNameFromPhotonProps(props)
-    if (fromReverse) return fromReverse
-  }
+  const results = await findNearbyRestaurants(coords)
+  return results[0]?.name ?? null
+}
 
+/** Search restaurants by name (Photon), optionally biased towards a point. */
+export async function searchRestaurants(
+  query: string,
+  bias?: Coords | null
+): Promise<NearbyRestaurant[]> {
+  const q = query.trim()
+  if (q.length < 2) return []
   const url = new URL('https://photon.komoot.io/api/')
-  url.searchParams.set('q', 'restaurante')
-  url.searchParams.set('lat', String(coords.latitude))
-  url.searchParams.set('lon', String(coords.longitude))
-  url.searchParams.set('limit', '5')
+  url.searchParams.set('q', q)
+  url.searchParams.set('limit', '8')
   url.searchParams.set('lang', 'pt')
-  url.searchParams.append('osm_tag', 'amenity:restaurant')
-  url.searchParams.append('osm_tag', 'amenity:cafe')
-  url.searchParams.append('osm_tag', 'amenity:fast_food')
-
+  if (validCoords(bias)) {
+    url.searchParams.set('lat', String(bias.latitude))
+    url.searchParams.set('lon', String(bias.longitude))
+  }
   try {
     const res = await fetch(url.toString(), { headers: { Accept: 'application/json' } })
-    if (!res.ok) return null
-    const data = (await res.json()) as PhotonReverseResponse & {
-      features?: Array<{
-        geometry?: { coordinates?: [number, number] }
-        properties?: PhotonReverseFeature['properties']
-      }>
+    if (!res.ok) return []
+    const data = (await res.json()) as PhotonResponse
+    const seen = new Set<string>()
+    const out: NearbyRestaurant[] = []
+    for (const f of data.features ?? []) {
+      const props = f.properties ?? {}
+      const name = restaurantNameFromPhotonProps(props)
+      const pair = f.geometry?.coordinates
+      if (!name || !pair || !Number.isFinite(pair[0]) || !Number.isFinite(pair[1])) continue
+      const c = { latitude: pair[1], longitude: pair[0] }
+      const subtitle = photonSubtitle(props)
+      const key = `${name.toLowerCase()}|${(subtitle ?? '').toLowerCase()}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push({
+        id: `photon-${name}-${c.latitude},${c.longitude}`,
+        name,
+        subtitle,
+        coords: c,
+        distanceM: validCoords(bias) ? haversineM(bias, c) : undefined,
+      })
+      if (out.length >= 5) break
     }
-    let best: { name: string; metres: number } | null = null
-    for (const feature of data.features ?? []) {
-      const name = restaurantNameFromPhotonProps(feature.properties ?? {})
-      const pair = feature.geometry?.coordinates
-      if (!name || !pair) continue
-      const metres = haversineM(coords, { latitude: pair[1], longitude: pair[0] })
-      if (metres > NEAR_RESTAURANT_M) continue
-      if (!best || metres < best.metres) best = { name, metres }
-    }
-    return best?.name ?? null
+    return out
   } catch {
-    return null
+    return []
   }
 }
 

@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   localityLabelFromPhotonProps,
   formatDistanceKm,
   estimateDriveMinutes,
   restaurantNameFromPhotonProps,
+  mapsDirectionsUrl,
+  findNearbyRestaurants,
+  searchRestaurants,
+  suggestRestaurantAt,
 } from './locality'
 
 describe('localityLabelFromPhotonProps', () => {
@@ -56,5 +60,97 @@ describe('restaurantNameFromPhotonProps', () => {
       })
     ).toBeNull()
     expect(restaurantNameFromPhotonProps({ osm_value: 'restaurant' })).toBeNull()
+  })
+})
+
+const here = { latitude: 40.0, longitude: -8.0 }
+const json = (body: unknown, ok = true) => ({ ok, json: async () => body })
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('mapsDirectionsUrl', () => {
+  it('prefers coords', () => {
+    expect(mapsDirectionsUrl({ coords: { latitude: 1.5, longitude: -2 }, label: 'X' })).toBe(
+      'https://www.google.com/maps/dir/?api=1&destination=1.5,-2'
+    )
+  })
+  it('falls back to encoded label', () => {
+    expect(mapsDirectionsUrl({ label: ' Café A&B ' })).toBe(
+      'https://www.google.com/maps/dir/?api=1&destination=Caf%C3%A9%20A%26B'
+    )
+    expect(mapsDirectionsUrl({ coords: { latitude: NaN, longitude: 1 }, label: 'Z' })).toContain('Z')
+  })
+  it('returns null with nothing', () => {
+    expect(mapsDirectionsUrl({ coords: null, label: '  ' })).toBeNull()
+  })
+})
+
+describe('findNearbyRestaurants', () => {
+  it('parses nodes and ways, dedupes, sorts', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      json({
+        elements: [
+          { type: 'node', id: 1, lat: 40.0008, lon: -8.0, tags: { name: 'Far' } },
+          { type: 'node', id: 2, lat: 40.0002, lon: -8.0, tags: { name: 'Near' } },
+          { type: 'way', id: 3, center: { lat: 40.0004, lon: -8.0 }, tags: { name: ' near ' } },
+          { type: 'node', id: 4, lat: 40.1, lon: -8.0, tags: { name: 'Outside' } },
+        ],
+      })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const res = await findNearbyRestaurants(here)
+    expect(res.map((r) => r.name)).toEqual(['Near', 'Far'])
+    expect(fetchMock.mock.calls[0][0]).toContain('overpass-api.de')
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST')
+  })
+
+  it('falls back to Photon reverse when Overpass is empty', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) =>
+      url.includes('overpass')
+        ? json({ elements: [] })
+        : json({
+            features: [
+              {
+                geometry: { coordinates: [-8.0, 40.0003] },
+                properties: { name: 'Tasca', osm_value: 'restaurant' },
+              },
+              { properties: { name: 'Town', city: 'Town' } },
+            ],
+          })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await findNearbyRestaurants(here)).map((r) => r.name)).toEqual(['Tasca'])
+    expect(await suggestRestaurantAt(here)).toBe('Tasca')
+  })
+
+  it('returns [] when everything fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('x')))
+    expect(await findNearbyRestaurants(here)).toEqual([])
+    expect(await suggestRestaurantAt(here)).toBeNull()
+  })
+})
+
+describe('searchRestaurants', () => {
+  it('skips short queries', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await searchRestaurants('a')).toEqual([])
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('filters food POIs, dedupes and adds distance', async () => {
+    const feat = (name: string, v: string) => ({
+      geometry: { coordinates: [-8.0, 40.001] },
+      properties: { name, osm_value: v, street: 'Rua A', city: 'Coimbra' },
+    })
+    const fetchMock = vi.fn().mockResolvedValue(
+      json({ features: [feat('Tasca', 'restaurant'), feat('Tasca', 'restaurant'), feat('Banco', 'bank')] })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const res = await searchRestaurants('tasca', here)
+    expect(res).toHaveLength(1)
+    expect(res[0].subtitle).toBe('Rua A, Coimbra')
+    expect(res[0].distanceM).toBeGreaterThan(0)
+    expect(fetchMock.mock.calls[0][0]).toContain('lat=40')
   })
 })

@@ -13,6 +13,8 @@ import { useMealAccessOrder } from '../hooks/useMealAccessOrder'
 import { parseDescription } from '../utils/parseDescription'
 import {
   MEAL_ORIGINS,
+  clusterByRestaurant,
+  eatOutRestaurantName,
   mealMatchesSearch,
   resolveMealOrigin,
   type MealOrigin,
@@ -259,7 +261,12 @@ export function Home() {
       if ((prefs.hideProductsWithoutImage || withImageOnly) && !r.picture_file_name) return false
       return true
     })
-    return sortRecipes(list, parsedById, effectiveSort, mealAccessOrder, asCoords(homeCoords))
+    const sorted = sortRecipes(list, parsedById, effectiveSort, mealAccessOrder, asCoords(homeCoords))
+    if (originFilter !== 'restaurante') return sorted
+    return clusterByRestaurant(sorted, (r) => {
+      const parsed = parsedById.get(r.id)
+      return eatOutRestaurantName(parsed?.origin, parsed?.location)
+    })
   }, [
     recipes,
     query,

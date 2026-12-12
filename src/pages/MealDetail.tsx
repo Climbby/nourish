@@ -16,7 +16,7 @@ import { ingredientDisplayName } from '../utils/despensaAnalytics'
 import { displayNameForIngredient, stockByProductId, type StockByProduct } from '../utils/ingredientMatch'
 import { useGenericoFavorites } from '../hooks/useGenericoFavorites'
 import { asCoords, fetchHomeCoords } from '../utils/homeCoords'
-import { distanceFromHome, formatDistanceKm } from '../utils/locality'
+import { distanceFromHome, formatDistanceKm, mapsDirectionsUrl } from '../utils/locality'
 import { getCurrentPosition } from '../utils/supermarketSearch'
 
 function PencilIcon() {
@@ -227,6 +227,7 @@ export function MealDetail() {
   const origin = resolveMealOrigin(parsed.origin)
   const restaurant = isRestaurantMeal(parsed.origin)
   const restaurantName = eatOutRestaurantName(parsed.origin, parsed.location)
+  const directionsHref = mapsDirectionsUrl({ coords: parsed.locationCoords, label: restaurantName })
   const nutricaoOk = parsed.verified.includes('nutricao')
   const stepLines = restaurant ? [] : parseSteps(steps)
 
@@ -282,14 +283,36 @@ export function MealDetail() {
           )}
         </div>
 
-        {restaurant && (restaurantName || (showPrices && price !== null) || distanceLabel) && (
+        {restaurant && (restaurantName || parsed.locationCoords || (showPrices && price !== null) || distanceLabel) && (
           <div className="bg-nourish-surface border border-nourish-border rounded-2xl p-4 space-y-3">
-            {restaurantName && (
+            {(restaurantName || parsed.locationCoords) && directionsHref && (
               <div className="flex items-baseline justify-between gap-3">
                 <span className="text-[10px] uppercase tracking-wider font-semibold text-nourish-text-dim">
-                  Localização
+                  {restaurantName ? 'Restaurante' : 'Localização'}
                 </span>
-                <span className="text-sm text-nourish-text font-medium text-right">{restaurantName}</span>
+                <a
+                  href={directionsHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={restaurantName ? `Direções no mapa para ${restaurantName}` : 'Direções no mapa'}
+                  className="text-sm text-nourish-primary font-medium text-right inline-flex items-center justify-end gap-1.5 hover:underline focus:outline-none focus:ring-2 focus:ring-nourish-primary rounded"
+                >
+                  {restaurantName ?? 'Ver direções no mapa'}
+                  <svg
+                    className="w-3.5 h-3.5 shrink-0"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M14 4h6v6" />
+                    <path d="M20 4l-9 9" />
+                    <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+                  </svg>
+                </a>
               </div>
             )}
             {showPrices && price !== null && (
