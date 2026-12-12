@@ -13,8 +13,6 @@ const ACTIVE_KEY = 'nourish-active-profile'
 const PROFILE_CHANGE_EVENT = 'nourish-active-profile-change'
 
 const LEGACY_PREF_KEYS = [
-  'nourish-user-profile',
-  'nourish-nutrition-targets',
   'nourish-display-prefs',
   'nourish-favourites',
   'nourish-planned-slots',

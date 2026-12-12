@@ -9,11 +9,10 @@ const sampleRows: IngredientRow[] = [
 ]
 
 describe('buildDescription + parseDescription round-trip', () => {
-  it('preserves ingredients, steps, nutrition, price, category, and portions', () => {
+  it('preserves ingredients, steps, price, category, and portions', () => {
     const built = buildDescription({
       ingredientRows: sampleRows,
       steps: 'Cozer o esparguete.\nMisturar com o atum.',
-      nutrition: { calories: '450', protein: '30', carbs: '60', fat: '12' },
       priceOverride: '',
       autoTotal: 2.3,
       category: 'Completa',
@@ -27,7 +26,6 @@ describe('buildDescription + parseDescription round-trip', () => {
       { name: 'Esparguete', price: 0.8, grams: null },
     ])
     expect(parsed.steps).toBe('Cozer o esparguete.\nMisturar com o atum.')
-    expect(parsed.nutrition).toEqual({ calories: 450, protein: 30, carbs: 60, fat: 12 })
     expect(parsed.price).toBe(2.3)
     expect(parsed.category).toBe('Completa')
     expect(parsed.portions).toBe(3)
@@ -39,7 +37,6 @@ describe('buildDescription + parseDescription round-trip', () => {
     const built = buildDescription({
       ingredientRows: sampleRows,
       steps: 'Não deve aparecer',
-      nutrition: { calories: '600', protein: '25', carbs: '50', fat: '20' },
       priceOverride: '8.50',
       autoTotal: 0,
       category: 'Completa',
@@ -60,7 +57,6 @@ describe('buildDescription + parseDescription round-trip', () => {
     const built = buildDescription({
       ingredientRows: [],
       steps: '',
-      nutrition: { calories: '', protein: '', carbs: '', fat: '' },
       priceOverride: '12.00',
       autoTotal: 0,
       category: 'Completa',
@@ -90,7 +86,6 @@ describe('buildDescription + parseDescription round-trip', () => {
     const built = buildDescription({
       ingredientRows: sampleRows,
       steps: 'Misturar',
-      nutrition: { calories: '400', protein: '20', carbs: '40', fat: '10' },
       priceOverride: '',
       autoTotal: 2.3,
       category: 'Ligeira',
@@ -100,23 +95,48 @@ describe('buildDescription + parseDescription round-trip', () => {
   })
 
   it('round-trips verification flags', () => {
-    const verified = new Set<VerifiedField>(['preco', 'nutricao'])
+    const verified = new Set<VerifiedField>(['preco'])
     const built = buildDescription({
       ingredientRows: sampleRows,
       steps: '',
-      nutrition: { calories: '400', protein: '20', carbs: '40', fat: '10' },
       priceOverride: '5.00',
       autoTotal: 0,
       verified,
     })
-    expect(parseDescription(built).verified).toEqual(['nutricao', 'preco'])
+    expect(parseDescription(built).verified).toEqual(['preco'])
+  })
+
+  it('ignores legacy [Nutricao] blocks without leaking them into other fields', () => {
+    const legacy = [
+      '[Ingredientes]', 'Atum|1.50', '',
+      '[Passos]', 'Misturar', '',
+      '[Nutricao]', 'calories:450', 'protein:30', 'carbs:60', 'fat:12', '',
+      '[Preco]', '2.30', '',
+      '[Verificado]', 'nutricao', 'preco', '',
+      '[Notas]', 'Bom',
+    ].join('\n')
+    const parsed = parseDescription(legacy)
+    expect(parsed.steps).toBe('Misturar')
+    expect(parsed.price).toBe(2.3)
+    expect(parsed.notes).toBe('Bom')
+    expect(parsed.verified).toEqual(['preco'])
+    expect(JSON.stringify(parsed)).not.toMatch(/calories|protein/)
+  })
+
+  it('does not emit [Nutricao] when building', () => {
+    const built = buildDescription({
+      ingredientRows: sampleRows,
+      steps: 'Misturar',
+      priceOverride: '',
+      autoTotal: 2.3,
+    })
+    expect(built).not.toContain('Nutricao')
   })
 
   it('round-trips cook time and notes', () => {
     const built = buildDescription({
       ingredientRows: sampleRows,
       steps: 'Misturar',
-      nutrition: { calories: '', protein: '', carbs: '', fat: '' },
       priceOverride: '',
       autoTotal: 2.3,
       timeMinutes: '25',
@@ -131,7 +151,6 @@ describe('buildDescription + parseDescription round-trip', () => {
     const built = buildDescription({
       ingredientRows: sampleRows,
       steps: '',
-      nutrition: { calories: '', protein: '', carbs: '', fat: '' },
       priceOverride: '',
       autoTotal: 0,
       timeMinutes: '',
@@ -153,7 +172,6 @@ describe('ingredient quantities', () => {
         { id: 2, name: 'Esparguete', price: '0.80', grams: '250' },
       ],
       steps: '',
-      nutrition: { calories: '', protein: '', carbs: '', fat: '' },
       priceOverride: '',
       autoTotal: 2.3,
     })
@@ -167,7 +185,6 @@ describe('ingredient quantities', () => {
     const built = buildDescription({
       ingredientRows: [{ id: 1, name: 'Espinafres', price: '', grams: '150' }],
       steps: '',
-      nutrition: { calories: '', protein: '', carbs: '', fat: '' },
       priceOverride: '',
       autoTotal: 0,
     })
@@ -262,7 +279,6 @@ describe('ingredient ignore-price flag', () => {
         { id: 2, name: 'Sal', price: '', grams: '2', ignorePrice: true },
       ],
       steps: '',
-      nutrition: { calories: '', protein: '', carbs: '', fat: '' },
       priceOverride: '',
       autoTotal: 1.5,
     })
@@ -277,7 +293,6 @@ describe('ingredient ignore-price flag', () => {
     const built = buildDescription({
       ingredientRows: [{ id: 1, name: 'Sal', price: '', ignorePrice: true }],
       steps: '',
-      nutrition: { calories: '', protein: '', carbs: '', fat: '' },
       priceOverride: '',
       autoTotal: 0,
     })
@@ -341,7 +356,6 @@ describe('computeAutoTotal / readyAutoTotal', () => {
         row({ id: 2, name: 'Sal' }),
       ],
       steps: '',
-      nutrition: { calories: '', protein: '', carbs: '', fat: '' },
       priceOverride: '',
       autoTotal: 1.5,
     })
@@ -356,7 +370,6 @@ describe('computeAutoTotal / readyAutoTotal', () => {
         row({ id: 2, name: 'Sal', ignorePrice: true }),
       ],
       steps: '',
-      nutrition: { calories: '', protein: '', carbs: '', fat: '' },
       priceOverride: '',
       autoTotal: 0,
     })

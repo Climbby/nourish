@@ -127,8 +127,8 @@ describe('pickMealSuggestion', () => {
 
   it('cheap preference picks the lower priced meal', () => {
     const recipes = [
-      base(1, 'Expensive', '[Porcoes]\n1\n\n[Preco]\n8.00\n\n[Nutricao]\ncalories:500\nprotein:30\ncarbs:40\nfat:15'),
-      base(2, 'Budget', '[Porcoes]\n1\n\n[Preco]\n1.50\n\n[Nutricao]\ncalories:500\nprotein:30\ncarbs:40\nfat:15'),
+      base(1, 'Expensive', '[Porcoes]\n1\n\n[Preco]\n8.00'),
+      base(2, 'Budget', '[Porcoes]\n1\n\n[Preco]\n1.50'),
     ]
     const pick = pickMealSuggestion({ recipes, favourites: new Set(), mealPlan: [] }, 'cheap')
     expect(pick?.id).toBe(2)

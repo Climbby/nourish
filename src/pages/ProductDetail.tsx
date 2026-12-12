@@ -4,15 +4,8 @@ import { grocy } from '../api/grocy'
 import type { Product, StockLogEntry } from '../types/grocy'
 import { Spinner } from '../components/Spinner'
 import { PhotoField } from '../components/PhotoField'
-import { ProductMacrosSection } from '../components/ProductMacrosSection'
 import { ProductVariantCarousel } from '../components/ProductVariantCarousel'
 import { BottomNav } from '../components/BottomNav'
-import {
-  getMacrosFromDesc,
-  upsertMacrosSection,
-  type ProductMacros,
-} from '../utils/productNutrition'
-import { insaLookupNames } from '../utils/insaNutrition'
 import {
   buildDespensaDescription,
   familyKey,
@@ -221,7 +214,6 @@ export function ProductDetail() {
   const [buyAmount, setBuyAmount] = useState('1')
   const [metaSaving, setMetaSaving] = useState(false)
   const [editingName, setEditingName] = useState(false)
-  const [macrosSaving, setMacrosSaving] = useState(false)
 
   /** Avoid reloading family history when swiping within the same Generico. */
   const familyCacheKey = useRef<string | null>(null)
@@ -393,22 +385,6 @@ export function ProductDetail() {
     // Persist pack weight decoded from the SKU name once per product open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, product?.id])
-
-  async function handleSaveMacros(next: ProductMacros | null) {
-    if (!product) return
-    setMacrosSaving(true)
-    try {
-      const description = upsertMacrosSection(product.description, next)
-      await grocy.updateProduct(numId, { description })
-      const updated = { ...product, description }
-      setProduct(updated)
-      setSiblings((prev) => prev.map((s) => (s.id === numId ? updated : s)))
-    } catch {
-      /* keep local */
-    } finally {
-      setMacrosSaving(false)
-    }
-  }
 
   async function handleRemoveProduct() {
     setStockSaving(true)
@@ -688,18 +664,6 @@ export function ProductDetail() {
           </div>
           {metaSaving && <p className="text-xs text-nourish-text-dim">A guardar…</p>}
         </section>
-
-        <ProductMacrosSection
-          macros={getMacrosFromDesc(product.description)}
-          lookupNames={insaLookupNames({
-            productName: product.name,
-            description: product.description,
-            generico,
-          })}
-          onSave={(next) => void handleSaveMacros(next)}
-          onNetGrams={(grams) => void handleSaveCookingMeta({ unitGrams: String(grams) })}
-          saving={macrosSaving}
-        />
 
         {purchases.length > 0 && (
           <section>

@@ -94,6 +94,16 @@ describe('despensa description helpers', () => {
     expect(getUnitGramsFromDesc(next)).toBe(55)
     expect(getBuyAmountFromDesc(next)).toBe(6)
   })
+
+  it('drops a legacy [Nutricao100] block when rebuilding', () => {
+    const legacy =
+      '[BuyAmount]\n1\n\n[UnitGrams]\n185\n\n[Nutricao100]\ncalories:22\nprotein:3\ncarbs:1\nfat:0.3\nfibre:1\nsource:rotulo'
+    const next = buildDespensaDescription(2, 1.5, { existingDescription: legacy })
+    expect(next).not.toContain('Nutricao100')
+    expect(next).not.toContain('calories')
+    expect(getUnitGramsFromDesc(next)).toBe(185)
+    expect(getBuyAmountFromDesc(next)).toBe(2)
+  })
 })
 
 describe('consumption ranking', () => {

@@ -17,7 +17,7 @@ export interface IngredientRow {
   unitGrams?: number | null
   /** Form-only: enter grams or stock-unit count. Storage always persists grams. */
   amountMode?: 'g' | 'un'
-  /** Skip € and quantity — still on the recipe, not in the meal total or macros. */
+  /** Skip € and quantity — still on the recipe, not in the meal total. */
   ignorePrice?: boolean
 }
 
@@ -64,7 +64,6 @@ export function readyAutoTotal(rows: IngredientRow[]): number {
 export interface BuildDescriptionInput {
   ingredientRows: IngredientRow[]
   steps: string
-  nutrition: { calories: string; protein: string; carbs: string; fat: string }
   priceOverride: string
   /** Auto ingredient sum. Unused when `priceOverride` is set; otherwise derived from rows via `computeAutoTotal` (complete sums only). */
   autoTotal: number
@@ -100,7 +99,6 @@ export function buildDescription(input: BuildDescriptionInput): string {
   const {
     ingredientRows,
     steps,
-    nutrition,
     priceOverride,
     category,
     portions,
@@ -121,13 +119,6 @@ export function buildDescription(input: BuildDescriptionInput): string {
   }
 
   if (!isRestaurant && steps.trim()) parts.push(`[Passos]\n${steps.trim()}`)
-
-  const { calories, protein, carbs, fat } = nutrition
-  if (calories || protein || carbs || fat) {
-    parts.push(
-      `[Nutricao]\ncalories:${calories || 0}\nprotein:${protein || 0}\ncarbs:${carbs || 0}\nfat:${fat || 0}`
-    )
-  }
 
   const autoReady = isRestaurant ? 0 : readyAutoTotal(ingredientRows)
   const finalPrice = priceOverride !== '' ? parseFloat(priceOverride) : autoReady

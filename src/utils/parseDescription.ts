@@ -1,22 +1,15 @@
 import { stripHtml } from './stripHtml'
 import { isVerifiedField, type VerifiedField } from './verification'
 
-export interface Nutrition {
-  calories: number
-  protein: number
-  carbs: number
-  fat: number
-}
-
 /** Trailing `|i` on an ingredient line: keep the ingredient, skip € and quantity. */
 export const INGREDIENT_PRICE_IGNORE_FLAG = 'i'
 
 export interface IngredientLine {
   name: string
   price: number | null
-  /** Quantity in grams (or ml), used to derive nutrition from product macros. */
+  /** Quantity in grams (or ml). */
   grams: number | null
-  /** Skip € sum and nutrition grams (e.g. a pinch of salt). */
+  /** Skip € sum (e.g. a pinch of salt). */
   ignorePrice?: boolean
 }
 
@@ -24,7 +17,6 @@ export interface ParsedRecipe {
   ingredients: string | null
   ingredientItems: IngredientLine[]
   steps: string | null
-  nutrition: Nutrition | null
   price: number | null
   category: string | null
   portions: number | null
@@ -70,7 +62,7 @@ function isPriceIgnoreFlag(value: string): boolean {
 /**
  * Ingredient lines are `Nome`, `Nome|preco`, or `Nome|preco|gramas` (with the
  * price optionally blank: `Nome||gramas`). An optional trailing `|i` skips
- * this line for meal € and for derived nutrition (quantity not required).
+ * this line for meal € (quantity not required).
  * Names containing a literal `|` still parse the way they always did.
  */
 export function parseIngredientLine(line: string): IngredientLine {
@@ -119,6 +111,8 @@ export function parseDescription(raw: string): ParsedRecipe {
   let currentKey: string | null = null
 
   for (const line of text.split('\n')) {
+    // `Nutricao` is a legacy section (nutrition was removed from the app) — it is still
+    // recognised so old [Nutricao] blocks are skipped instead of leaking into other fields.
     const match = line.match(/^\[(Ingredientes|Passos|Nutricao|Preco|Categoria|Porcoes|Verificado|Origem|Local|Coords|Tempo|Notas)\]$/)
     if (match) {
       currentKey = match[1]
@@ -133,7 +127,6 @@ export function parseDescription(raw: string): ParsedRecipe {
       ingredients: null,
       ingredientItems: [],
       steps: text || null,
-      nutrition: null,
       price: null,
       category: null,
       portions: null,
@@ -150,21 +143,6 @@ export function parseDescription(raw: string): ParsedRecipe {
   const ingredientItems: IngredientLine[] = rawIngredients
     ? rawIngredients.split('\n').filter(Boolean).map(parseIngredientLine)
     : []
-
-  let nutrition: Nutrition | null = null
-  if (sections['Nutricao']) {
-    const block = sections['Nutricao']
-    const get = (key: string) => {
-      const m = block.match(new RegExp(`${key}:(\\d+(?:\\.\\d+)?)`))
-      return m ? parseFloat(m[1]) : 0
-    }
-    nutrition = {
-      calories: get('calories'),
-      protein: get('protein'),
-      carbs: get('carbs'),
-      fat: get('fat'),
-    }
-  }
 
   let price: number | null = null
   if (sections['Preco']) {
@@ -203,7 +181,6 @@ export function parseDescription(raw: string): ParsedRecipe {
     ingredients: rawIngredients,
     ingredientItems,
     steps: sections['Passos']?.trim() || null,
-    nutrition,
     price,
     category,
     portions,

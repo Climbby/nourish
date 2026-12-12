@@ -105,10 +105,6 @@ export function AddMeal() {
   const [comoFazer, setComoFazer] = useState('')
   const [timeMinutes, setTimeMinutes] = useState('')
   const [notes, setNotes] = useState('')
-  const [calories, setCalories] = useState('')
-  const [protein, setProtein] = useState('')
-  const [carbs, setCarbs] = useState('')
-  const [fat, setFat] = useState('')
   const [category, setCategory] = useState(() => {
     // Parts of a meal — a soup earns the full form; the rest usually come from
     // a single product, but the form stays open to them.
@@ -123,8 +119,6 @@ export function AddMeal() {
   const [buyAmount, setBuyAmount] = useState('1')
   const [unitPrice, setUnitPrice] = useState('')
   const [verifyPrice, setVerifyPrice] = useState(false)
-  const [verifyCalories, setVerifyCalories] = useState(false)
-  const [verifyNutricao, setVerifyNutricao] = useState(false)
   const [priceOverride, setPriceOverride] = useState('')
   const [saving, setSaving] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
@@ -217,10 +211,6 @@ export function AddMeal() {
     try {
       if (isDespensa) {
         const result = await analyzeProduct(name.trim() || 'produto', photoFile)
-        if (result.calories !== null) {
-          setCalories(String(Math.round(result.calories)))
-          setVerifyCalories(false)
-        }
         if (result.price !== null) {
           setUnitPrice(result.price.toFixed(2))
           setVerifyPrice(false)
@@ -228,13 +218,6 @@ export function AddMeal() {
       } else {
         const ingredientNames = ingredientRows.map((r) => r.name.trim()).filter(Boolean)
         const result = await analyzeMeal(name.trim() || 'refeição', ingredientNames, photoFile)
-        if (result.calories !== null || result.protein !== null || result.carbs !== null || result.fat !== null) {
-          if (result.calories !== null) setCalories(String(Math.round(result.calories)))
-          if (result.protein !== null) setProtein(String(Math.round(result.protein)))
-          if (result.carbs !== null) setCarbs(String(Math.round(result.carbs)))
-          if (result.fat !== null) setFat(String(Math.round(result.fat)))
-          setVerifyNutricao(false)
-        }
         if (result.totalPrice !== null) {
           setPriceOverride(result.totalPrice.toFixed(2))
         }
@@ -395,18 +378,6 @@ export function AddMeal() {
   function buildDespensaVerified(): Set<VerifiedField> {
     const v = new Set<VerifiedField>()
     if (verifyPrice && unitPrice.trim() && parseFloat(unitPrice) > 0) v.add('preco')
-    if (verifyCalories && calories.trim() && parseFloat(calories) > 0) v.add('calorias')
-    return v
-  }
-
-  function buildMealVerified(): Set<VerifiedField> {
-    const v = new Set<VerifiedField>()
-    const hasNutricao =
-      ((calories.trim() && parseFloat(calories) > 0) ||
-        (protein.trim() && parseFloat(protein) > 0) ||
-        (carbs.trim() && parseFloat(carbs) > 0) ||
-        (fat.trim() && parseFloat(fat) > 0))
-    if (verifyNutricao && hasNutricao) v.add('nutricao')
     return v
   }
 
@@ -425,7 +396,6 @@ export function AddMeal() {
           qu_id_stock: DEFAULT_QU_ID,
           qu_id_consume: DEFAULT_QU_ID,
           qu_id_price: DEFAULT_QU_ID,
-          calories: calories ? parseFloat(calories) : null,
           active: 1,
           quick_consume_amount: 1,
           default_best_before_days: 0,
@@ -453,11 +423,9 @@ export function AddMeal() {
         const description = buildDescription({
           ingredientRows,
           steps: comoFazer,
-          nutrition: { calories, protein, carbs, fat },
           priceOverride,
           autoTotal,
           category,
-          verified: buildMealVerified(),
           origin,
           location: origin === 'restaurante' ? restaurant : null,
           locationCoords: origin === 'restaurante' ? locationCoords : null,
@@ -528,29 +496,6 @@ export function AddMeal() {
 
         {isDespensa ? (
           <>
-            <div>
-              <label className={labelClass}>Calorias (por unidade)</label>
-              <input
-                type="number"
-                value={calories}
-                onChange={(e) => {
-                  setCalories(e.target.value)
-                  setVerifyCalories(false)
-                }}
-                placeholder="ex: 52"
-                min="0"
-                className={inputClass}
-              />
-              <div className="mt-1.5">
-                <VerifyCheckbox
-                  id="despensa-verify-calories"
-                  checked={verifyCalories}
-                  onChange={setVerifyCalories}
-                  label="Calorias verificadas"
-                  disabled={!calories.trim() || parseFloat(calories) <= 0}
-                />
-              </div>
-            </div>
             <div>
               <label className={labelClass}>Preço (por unidade, €)</label>
               <input
@@ -654,46 +599,6 @@ export function AddMeal() {
                 />
               </>
             )}
-            <>
-              <NutritionSection
-                calories={calories}
-                protein={protein}
-                carbs={carbs}
-                fat={fat}
-                onChange={{
-                  calories: (v) => {
-                    setCalories(v)
-                    setVerifyNutricao(false)
-                  },
-                  protein: (v) => {
-                    setProtein(v)
-                    setVerifyNutricao(false)
-                  },
-                  carbs: (v) => {
-                    setCarbs(v)
-                    setVerifyNutricao(false)
-                  },
-                  fat: (v) => {
-                    setFat(v)
-                    setVerifyNutricao(false)
-                  },
-                }}
-                inputClass={inputClass}
-                labelClass={labelClass}
-              />
-              <VerifyCheckbox
-                id="meal-verify-nutricao"
-                checked={verifyNutricao}
-                onChange={setVerifyNutricao}
-                label="Nutrição verificada"
-                disabled={
-                  !(calories.trim() && parseFloat(calories) > 0) &&
-                  !(protein.trim() && parseFloat(protein) > 0) &&
-                  !(carbs.trim() && parseFloat(carbs) > 0) &&
-                  !(fat.trim() && parseFloat(fat) > 0)
-                }
-              />
-            </>
             {(origin !== 'restaurante' || showPrices) && (
               <PriceSection
                 autoTotal={origin === 'supermercado' ? autoTotal : 0}
@@ -995,7 +900,7 @@ export function IngredientSection({
               {useCount && !hasUnitGrams && !row.ignorePrice && (
                 <p className="text-xs text-amber-400 pl-0.5">
                   {linked
-                    ? 'Falta o peso por embalagem (g/un) na Despensa — a nutrição por 100 g não chega.'
+                    ? 'Falta o peso por embalagem (g/un) na Despensa — as unidades não convertem para gramas.'
                     : 'Ingrediente não ligado à Despensa — as unidades não convertem para gramas.'}
                 </p>
               )}
@@ -1171,24 +1076,6 @@ export function StepsSection({
           )}
         </div>
       )}
-    </div>
-  )
-}
-
-export function NutritionSection({ calories, protein, carbs, fat, onChange, inputClass, labelClass }: {
-  calories: string; protein: string; carbs: string; fat: string
-  onChange: { calories: (v: string) => void; protein: (v: string) => void; carbs: (v: string) => void; fat: (v: string) => void }
-  inputClass: string; labelClass: string
-}) {
-  return (
-    <div>
-      <label className={labelClass}>Valores nutricionais <span className="text-nourish-border font-normal">(opcional)</span></label>
-      <div className="grid grid-cols-2 gap-2">
-        <input type="number" value={calories} onChange={(e) => onChange.calories(e.target.value)} placeholder="Calorias (kcal)" className={inputClass} min="0" />
-        <input type="number" value={protein} onChange={(e) => onChange.protein(e.target.value)} placeholder="Proteína (g)" className={inputClass} min="0" />
-        <input type="number" value={carbs} onChange={(e) => onChange.carbs(e.target.value)} placeholder="Hidratos (g)" className={inputClass} min="0" />
-        <input type="number" value={fat} onChange={(e) => onChange.fat(e.target.value)} placeholder="Gordura (g)" className={inputClass} min="0" />
-      </div>
     </div>
   )
 }

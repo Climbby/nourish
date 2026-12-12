@@ -15,8 +15,7 @@ interface Props {
 /** Compact meal row — same layout as Escolher / list view on Refeições. */
 export function MealListRow({ recipe, onClick, trailing }: Props) {
   const showPrices = useShowPrices()
-  const { price, nutrition, location, origin } = parseDescription(recipe.description ?? '')
-  const showMacros = nutrition
+  const { price, location, origin } = parseDescription(recipe.description ?? '')
   const showPrice = showPrices && price != null
   const restaurant = eatOutRestaurantName(resolveMealOrigin(origin), location)
 
@@ -41,13 +40,9 @@ export function MealListRow({ recipe, onClick, trailing }: Props) {
           {restaurant && (
             <p className="text-[11px] text-nourish-text-dim truncate mt-0.5">{restaurant}</p>
           )}
-          {(showPrice || showMacros) && (
+          {showPrice && (
             <p className="text-xs text-nourish-text-dim tabular-nums mt-0.5">
-              {showPrice && (
-                <span className="text-nourish-primary font-semibold">€{price.toFixed(2)}</span>
-              )}
-              {showPrice && showMacros && ' · '}
-              {showMacros && `${nutrition.calories} kcal`}
+              <span className="text-nourish-primary font-semibold">€{price.toFixed(2)}</span>
             </p>
           )}
         </div>

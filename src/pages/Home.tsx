@@ -100,7 +100,6 @@ function SortIcon() {
 
 const VERIFICATION_FILTERS: { key: VerificationFilterKey; label: string }[] = [
   { key: 'preco', label: 'Preço verificado' },
-  { key: 'nutricao', label: 'Nutrição verificada' },
   { key: 'unverified', label: 'Não verificado' },
 ]
 

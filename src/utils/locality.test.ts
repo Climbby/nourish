@@ -4,11 +4,13 @@ import {
   formatDistanceKm,
   estimateDriveMinutes,
   restaurantNameFromPhotonProps,
-  mapsDirectionsUrl,
+  mapsPlaceUrl,
+  matchNearbyByName,
   findNearbyRestaurants,
   searchRestaurants,
   suggestRestaurantAt,
 } from './locality'
+import type { NearbyRestaurant } from './locality'
 
 describe('localityLabelFromPhotonProps', () => {
   it('formats village + county as Condeixa, Coimbra', () => {
@@ -68,20 +70,20 @@ const json = (body: unknown, ok = true) => ({ ok, json: async () => body })
 
 afterEach(() => vi.unstubAllGlobals())
 
-describe('mapsDirectionsUrl', () => {
+describe('mapsPlaceUrl', () => {
   it('prefers coords', () => {
-    expect(mapsDirectionsUrl({ coords: { latitude: 1.5, longitude: -2 }, label: 'X' })).toBe(
-      'https://www.google.com/maps/dir/?api=1&destination=1.5,-2'
+    expect(mapsPlaceUrl({ coords: { latitude: 1.5, longitude: -2 }, label: 'X' })).toBe(
+      'https://www.google.com/maps/search/?api=1&query=1.5,-2'
     )
   })
   it('falls back to encoded label', () => {
-    expect(mapsDirectionsUrl({ label: ' Café A&B ' })).toBe(
-      'https://www.google.com/maps/dir/?api=1&destination=Caf%C3%A9%20A%26B'
+    expect(mapsPlaceUrl({ label: ' Café A&B ' })).toBe(
+      'https://www.google.com/maps/search/?api=1&query=Caf%C3%A9%20A%26B'
     )
-    expect(mapsDirectionsUrl({ coords: { latitude: NaN, longitude: 1 }, label: 'Z' })).toContain('Z')
+    expect(mapsPlaceUrl({ coords: { latitude: NaN, longitude: 1 }, label: 'Z' })).toContain('Z')
   })
   it('returns null with nothing', () => {
-    expect(mapsDirectionsUrl({ coords: null, label: '  ' })).toBeNull()
+    expect(mapsPlaceUrl({ coords: null, label: '  ' })).toBeNull()
   })
 })
 
@@ -152,5 +154,26 @@ describe('searchRestaurants', () => {
     expect(res[0].subtitle).toBe('Rua A, Coimbra')
     expect(res[0].distanceM).toBeGreaterThan(0)
     expect(fetchMock.mock.calls[0][0]).toContain('lat=40')
+  })
+})
+
+describe('matchNearbyByName', () => {
+  const item = (name: string, latitude: number): NearbyRestaurant => ({
+    id: name,
+    name,
+    coords: { latitude, longitude: -8 },
+  })
+  const list = [item('Cantina do ISCTE', 1), item('Café Central', 2)]
+
+  it('matches ignoring case, accents and punctuation', () => {
+    expect(matchNearbyByName('cafe central!', list)?.name).toBe('Café Central')
+  })
+  it('matches when one name contains the other', () => {
+    expect(matchNearbyByName('Cantina', list)?.name).toBe('Cantina do ISCTE')
+    expect(matchNearbyByName('Cantina do ISCTE - Edifício 2', list)?.name).toBe('Cantina do ISCTE')
+  })
+  it('returns null for unrelated or too-short names', () => {
+    expect(matchNearbyByName('Pizzaria Roma', list)).toBeNull()
+    expect(matchNearbyByName('ab', list)).toBeNull()
   })
 })

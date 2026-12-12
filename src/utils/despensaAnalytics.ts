@@ -1,7 +1,6 @@
 import type { StockLogEntry } from '../types/grocy'
 import type { VerifiedField } from './verification'
 import { parseVerifiedFields, upsertVerifiedSection } from './verification'
-import { formatMacrosSection, getMacrosFromDesc } from './productNutrition'
 
 export interface DespensaAnalytics {
   dailyAvg: number
@@ -232,10 +231,8 @@ export function buildDespensaDescription(
       typeof unitGramsRaw === 'string' ? parseFloat(unitGramsRaw) : unitGramsRaw
     if (!isNaN(grams) && grams > 0) parts.push(`[UnitGrams]\n${grams}`)
   }
-  // Per-100 g macros are edited elsewhere — carry them through so saving a
-  // product from the Despensa form never wipes them.
-  const macros = getMacrosFromDesc(opts?.existingDescription ?? null)
-  if (macros) parts.push(formatMacrosSection(macros))
+  // Legacy [Nutricao100] blocks are not carried through: rebuilding from the known
+  // sections above drops them, so they never resurface in saved product descriptions.
   const core = parts.join('\n\n')
   const verified =
     opts?.verified ??

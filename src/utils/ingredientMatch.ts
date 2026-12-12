@@ -17,7 +17,6 @@ import {
   ingredientDisplayName,
 } from './despensaAnalytics'
 import type { GenericoFavorites } from './genericoFavorites'
-import { getMacrosFromDesc } from './productNutrition'
 
 export function normalizeIngredientName(name: string): string {
   return name
@@ -95,9 +94,8 @@ export function stockByProductId(
   return out
 }
 
-/** Nutrition + pack weight (stored or inferred from the SKU name). */
+/** Pack weight known (stored or inferred from the SKU name). */
 export function isVariantComplete(product: Product): boolean {
-  if (!getMacrosFromDesc(product.description)) return false
   const grams =
     getUnitGramsFromDesc(product.description) ?? inferUnitGramsFromName(product.name)
   return grams != null && grams > 0

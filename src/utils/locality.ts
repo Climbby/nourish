@@ -1,14 +1,8 @@
-import { getCurrentPosition, haversineM } from './supermarketSearch'
+import { haversineM } from './supermarketSearch'
 
 export interface Coords {
   latitude: number
   longitude: number
-}
-
-export interface LocalityResult {
-  /** e.g. "Condeixa, Coimbra" */
-  label: string
-  coords: Coords
 }
 
 interface PhotonReverseFeature {
@@ -45,7 +39,6 @@ const FOOD_PLACE_VALUES = new Set([
 interface PhotonResponse {
   features?: PhotonReverseFeature[]
 }
-interface PhotonReverseResponse extends PhotonResponse {}
 
 /** Build "Condeixa, Coimbra" from Photon reverse properties. */
 export function localityLabelFromPhotonProps(
@@ -80,43 +73,18 @@ export function restaurantNameFromPhotonProps(
   return null
 }
 
-async function photonReverseProps(
-  coords: Coords
-): Promise<NonNullable<PhotonReverseFeature['properties']> | null> {
-  const url = new URL('https://photon.komoot.io/reverse')
-  url.searchParams.set('lon', String(coords.longitude))
-  url.searchParams.set('lat', String(coords.latitude))
-  url.searchParams.set('lang', 'pt')
-  try {
-    const res = await fetch(url.toString(), { headers: { Accept: 'application/json' } })
-    if (!res.ok) return null
-    const data = (await res.json()) as PhotonReverseResponse
-    return data.features?.[0]?.properties ?? null
-  } catch {
-    return null
-  }
-}
-
-/** Reverse-geocode coords → locality label via Photon. */
-export async function reverseGeocodeLocality(coords: Coords): Promise<LocalityResult | null> {
-  const props = await photonReverseProps(coords)
-  if (!props) return null
-  const label = localityLabelFromPhotonProps(props)
-  if (!label) return null
-  return { label, coords }
-}
-
-export function mapsDirectionsUrl(opts: {
+/** Google Maps pin / place page (not turn-by-turn directions). */
+export function mapsPlaceUrl(opts: {
   coords?: Coords | null
   label?: string | null
 }): string | null {
   const { coords, label } = opts
   if (coords && Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)) {
-    return `https://www.google.com/maps/dir/?api=1&destination=${coords.latitude},${coords.longitude}`
+    return `https://www.google.com/maps/search/?api=1&query=${coords.latitude},${coords.longitude}`
   }
   const text = label?.trim()
   if (text) {
-    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(text)}`
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text)}`
   }
   return null
 }
@@ -250,6 +218,33 @@ export async function findNearbyRestaurants(
   return sortAndCut(await photonReverseNearby(coords, radiusM))
 }
 
+function normalizeName(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+/**
+ * Closest nearby POI whose name looks like `typed` (accent/case-insensitive, one
+ * contains the other). `items` is expected closest-first, as findNearbyRestaurants returns.
+ */
+export function matchNearbyByName(
+  typed: string,
+  items: NearbyRestaurant[]
+): NearbyRestaurant | null {
+  const a = normalizeName(typed)
+  if (a.length < 3) return null
+  for (const item of items) {
+    const b = normalizeName(item.name)
+    if (b.length < 3) continue
+    if (a === b || a.includes(b) || b.includes(a)) return item
+  }
+  return null
+}
+
 /** Nearby restaurant/cafe name for Estou aqui — never a city/locality label. */
 export async function suggestRestaurantAt(coords: Coords): Promise<string | null> {
   const results = await findNearbyRestaurants(coords)
@@ -299,17 +294,6 @@ export async function searchRestaurants(
     return out
   } catch {
     return []
-  }
-}
-
-/** GPS + reverse geocode → locality for a Fora meal. */
-export async function captureLocalityHere(): Promise<LocalityResult> {
-  const coords = await getCurrentPosition()
-  const result = await reverseGeocodeLocality(coords)
-  if (result) return result
-  return {
-    label: `${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`,
-    coords,
   }
 }
 

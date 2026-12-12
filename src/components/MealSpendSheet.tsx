@@ -67,11 +67,6 @@ export function MealSpendSheet({ meals, periodLabel, totalSpendEur, onClose }: P
                     <span className="text-nourish-text-dim"> · {meal.time}</span>
                   )}
                 </p>
-                {meal.calories != null && meal.calories > 0 && (
-                  <p className="text-xs text-nourish-text-dim tabular-nums">
-                    {Math.round(meal.calories)} kcal
-                  </p>
-                )}
               </div>
             ))
           )}

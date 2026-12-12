@@ -1,8 +1,7 @@
 /**
  * Scan recipe steps for Despensa product names and compare them to the
- * ingredient list. Matching is exact (accent/case-insensitive, whole phrase) —
- * the same rule as nutrition lookup, so a near-miss cannot silently pick the
- * wrong SKU.
+ * ingredient list. Matching is exact (accent/case-insensitive, whole phrase),
+ * so a near-miss cannot silently pick the wrong SKU.
  */
 
 import type { IngredientRow } from './buildDescription'

@@ -5,17 +5,14 @@ import type { Product, QuantityUnit, Recipe, RecipeIngredient } from '../types/g
 import { Spinner } from '../components/Spinner'
 import { parseDescription, parseSteps } from '../utils/parseDescription'
 import { eatOutRestaurantName, isRestaurantMeal, mealOriginLabel, resolveMealOrigin } from '../utils/mealOrigin'
-import { VerifiedBadge } from '../components/VerifiedBadge'
 import { useFavourites } from '../hooks/useFavourites'
 import { useShowPrices } from '../hooks/useDisplayPrefs'
 import { getLastNavPath } from '../utils/navMemory'
-import { deriveRecipeNutrition, isNutritionComplete } from '../utils/productNutrition'
-import { makeProductMacroLookup } from '../utils/recipeNutrition'
 import { ingredientDisplayName } from '../utils/despensaAnalytics'
-import { displayNameForIngredient, stockByProductId, type StockByProduct } from '../utils/ingredientMatch'
+import { displayNameForIngredient } from '../utils/ingredientMatch'
 import { useGenericoFavorites } from '../hooks/useGenericoFavorites'
 import { asCoords, fetchHomeCoords } from '../utils/homeCoords'
-import { distanceFromHome, formatDistanceKm, mapsDirectionsUrl } from '../utils/locality'
+import { distanceFromHome, formatDistanceKm, mapsPlaceUrl } from '../utils/locality'
 import { getCurrentPosition } from '../utils/supermarketSearch'
 
 function PencilIcon() {
@@ -67,7 +64,6 @@ export function MealDetail() {
   const [recipe, setRecipe] = useState<Recipe | null>(null)
   const [ingredients, setIngredients] = useState<RecipeIngredient[]>([])
   const [products, setProducts] = useState<Record<number, Product>>({})
-  const [stockByProduct, setStockByProduct] = useState<StockByProduct>({})
   const [units, setUnits] = useState<Record<number, QuantityUnit>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -119,12 +115,6 @@ export function MealDetail() {
 
   const productList = useMemo(() => Object.values(products), [products])
 
-  // Built here rather than below the early returns, so the hook order stays fixed.
-  const macroLookup = useMemo(
-    () => makeProductMacroLookup(productList, favorites, stockByProduct),
-    [productList, favorites, stockByProduct]
-  )
-
   useEffect(() => {
     const numId = id ? parseInt(id, 10) : NaN
     if (!id || isNaN(numId)) {
@@ -139,17 +129,10 @@ export function MealDetail() {
         if (!mounted) return
         setRecipe(r)
         setIngredients(ingrs)
-        // Products are needed even without Grocy recipe ingredients, because
-        // nutrition is derived from the macros stored on them.
-        const [prods, qus, stock] = await Promise.all([
-          grocy.getProducts(),
-          grocy.getQuantityUnits(),
-          grocy.getStock(),
-        ])
+        const [prods, qus] = await Promise.all([grocy.getProducts(), grocy.getQuantityUnits()])
         if (!mounted) return
         setProducts(Object.fromEntries(prods.map((p) => [p.id, p])))
         setUnits(Object.fromEntries(qus.map((u) => [u.id, u])))
-        setStockByProduct(stockByProductId(stock))
       })
       .catch((e: Error) => { if (mounted) setError(e.message) })
       .finally(() => { if (mounted) setLoading(false) })
@@ -221,32 +204,12 @@ export function MealDetail() {
     )
   }
 
-  const { ingredients: parsedIngr, steps, nutrition, price } = parsed
+  const { ingredients: parsedIngr, steps, price } = parsed
   const origin = resolveMealOrigin(parsed.origin)
   const restaurant = isRestaurantMeal(parsed.origin)
   const restaurantName = eatOutRestaurantName(parsed.origin, parsed.location)
-  const directionsHref = mapsDirectionsUrl({ coords: parsed.locationCoords, label: restaurantName })
-  const nutricaoOk = parsed.verified.includes('nutricao')
+  const mapHref = mapsPlaceUrl({ coords: parsed.locationCoords, label: restaurantName })
   const stepLines = restaurant ? [] : parseSteps(steps)
-
-  // Prefer nutrition computed from ingredient quantities × product macros.
-  // Fall back to the hand-entered [Nutricao] block only while that is incomplete.
-  const derived = restaurant
-    ? null
-    : deriveRecipeNutrition(parsed.ingredientItems, macroLookup, parsed.portions)
-
-  const derivedOk = derived !== null && isNutritionComplete(derived)
-  const shownNutrition = derivedOk ? derived : nutrition
-
-  const nutritionItems = shownNutrition
-    ? [
-        { label: 'KCAL', value: shownNutrition.calories },
-        { label: 'PROT', value: `${shownNutrition.protein}g` },
-        { label: 'HC', value: `${shownNutrition.carbs}g` },
-        { label: 'GORD', value: `${shownNutrition.fat}g` },
-        ...(derivedOk ? [{ label: 'FIBRA', value: `${derived.fibre}g` }] : []),
-      ]
-    : []
 
   return (
     <div
@@ -283,19 +246,19 @@ export function MealDetail() {
 
         {restaurant && (restaurantName || parsed.locationCoords || (showPrices && price !== null) || distanceLabel) && (
           <div className="bg-nourish-surface border border-nourish-border rounded-2xl p-4 space-y-3">
-            {(restaurantName || parsed.locationCoords) && directionsHref && (
+            {(restaurantName || parsed.locationCoords) && mapHref && (
               <div className="flex items-baseline justify-between gap-3">
                 <span className="text-[10px] uppercase tracking-wider font-semibold text-nourish-text-dim">
                   {restaurantName ? 'Restaurante' : 'Localização'}
                 </span>
                 <a
-                  href={directionsHref}
+                  href={mapHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label={restaurantName ? `Direções no mapa para ${restaurantName}` : 'Direções no mapa'}
+                  aria-label={restaurantName ? `Ver ${restaurantName} no Google Maps` : 'Ver no Google Maps'}
                   className="text-sm text-nourish-primary font-medium text-right inline-flex items-center justify-end gap-1.5 hover:underline focus:outline-none focus:ring-2 focus:ring-nourish-primary rounded"
                 >
-                  {restaurantName ?? 'Ver direções no mapa'}
+                  {restaurantName ?? 'Ver no Google Maps'}
                   <svg
                     className="w-3.5 h-3.5 shrink-0"
                     viewBox="0 0 24 24"
@@ -334,52 +297,14 @@ export function MealDetail() {
           </div>
         )}
 
-        {(shownNutrition || (!restaurant && showPrices && price !== null)) && (
-          <div className="bg-nourish-surface border border-nourish-border rounded-2xl p-4 space-y-3">
-            {shownNutrition && (
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-[10px] uppercase tracking-wider font-semibold text-nourish-text-dim">
-                    {derivedOk ? 'Calculada dos ingredientes' : 'Estimada'}
-                  </span>
-                  {nutricaoOk && !derivedOk && <VerifiedBadge verified />}
-                </div>
-                <div
-                  className={`grid gap-2 text-center ${
-                    nutritionItems.length === 5 ? 'grid-cols-5' : 'grid-cols-4'
-                  }`}
-                >
-                  {nutritionItems.map(({ label, value }) => (
-                    <div key={label} className="flex flex-col items-center gap-0.5">
-                      <span className="text-nourish-primary font-bold text-sm tabular-nums">{value}</span>
-                      <span className="text-nourish-text-dim text-[10px] tracking-wider">{label}</span>
-                    </div>
-                  ))}
-                </div>
-                {derived && !derivedOk && (derived.missingGrams.length > 0 || derived.missingMacros.length > 0) && (
-                  <p className="text-[11px] text-nourish-text-dim leading-relaxed mt-3 pt-3 border-t border-nourish-border">
-                    {derived.missingGrams.length > 0 && (
-                      <>Sem quantidade: {derived.missingGrams.join(', ')}. </>
-                    )}
-                    {derived.missingMacros.length > 0 && (
-                      <>Sem nutrição no produto: {derived.missingMacros.join(', ')}.</>
-                    )}
-                  </p>
-                )}
-              </div>
-            )}
-            {!restaurant && showPrices && price !== null && (
-              <div
-                className={`flex items-center justify-between ${
-                  shownNutrition ? 'border-t border-nourish-border pt-3' : ''
-                }`}
-              >
-                <span className="text-nourish-text-dim text-sm">Custo</span>
-                <span className="text-nourish-primary font-semibold tabular-nums">
-                  €{price.toFixed(2)}
-                </span>
-              </div>
-            )}
+        {!restaurant && showPrices && price !== null && (
+          <div className="bg-nourish-surface border border-nourish-border rounded-2xl p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-nourish-text-dim text-sm">Custo</span>
+              <span className="text-nourish-primary font-semibold tabular-nums">
+                €{price.toFixed(2)}
+              </span>
+            </div>
           </div>
         )}
 

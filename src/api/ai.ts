@@ -192,10 +192,6 @@ function aiRequestError(status: number, body: string): Error {
 }
 
 export interface MealAnalysis {
-  calories: number | null
-  protein: number | null
-  carbs: number | null
-  fat: number | null
   totalPrice: number | null
   ingredients: string[]
   steps: string
@@ -203,17 +199,12 @@ export interface MealAnalysis {
 
 const SYSTEM_PROMPT = `És um assistente de cozinha Português. Dado o nome de uma refeição, opcionalmente uma foto e ingredientes conhecidos, devolve:
 
-1. Estimativa nutricional por dose (calorias, proteína, hidratos, gordura)
-2. Custo total estimado dos ingredientes em EUR (preços de supermercado Português)
-3. Lista de ingredientes prováveis (só nomes, sem quantidades nem preços)
-4. Passos de preparação curtos em PORTUGUÊS — um passo por entrada no array (4–8 passos), sem numerar no texto
+1. Custo total estimado dos ingredientes em EUR (preços de supermercado Português)
+2. Lista de ingredientes prováveis (só nomes, sem quantidades nem preços)
+3. Passos de preparação curtos em PORTUGUÊS — um passo por entrada no array (4–8 passos), sem numerar no texto
 
 Devolve APENAS JSON válido:
 {
-  "calories": number | null,
-  "protein": number | null,
-  "carbs": number | null,
-  "fat": number | null,
   "totalPrice": number | null,
   "ingredients": string[],
   "steps": string[]
@@ -426,10 +417,6 @@ export async function analyzeMeal(
     .filter((n) => n.length > 1)
 
   return {
-    calories: raw.calories != null ? Number(raw.calories) : null,
-    protein: raw.protein != null ? Number(raw.protein) : null,
-    carbs: raw.carbs != null ? Number(raw.carbs) : null,
-    fat: raw.fat != null ? Number(raw.fat) : null,
     totalPrice: raw.totalPrice != null ? Number(raw.totalPrice) : null,
     ingredients: cleanIngredients,
     steps: stepsTextFromAi(raw.steps),
@@ -517,13 +504,13 @@ export async function extractIngredientNamesFromSteps(steps: string): Promise<st
 export async function analyzeProduct(
   productName: string,
   photoFile?: File | null
-): Promise<{ calories: number | null; price: number | null }> {
+): Promise<{ price: number | null }> {
   const useVision = !!photoFile
   const messages: unknown[] = [
     {
       role: 'system',
       content:
-        'Dado um nome de produto e opcionalmente uma foto, estima as calorias por unidade e preço em EUR. Devolve APENAS {"calories": number|null, "price": number|null}.',
+        'Dado um nome de produto e opcionalmente uma foto, estima o preço em EUR. Devolve APENAS {"price": number|null}.',
     },
   ]
 
@@ -555,7 +542,7 @@ export async function analyzeProduct(
   const content = data.choices?.[0]?.message?.content
   if (!content) throw new Error('Resposta vazia da IA')
 
-  return parseJsonContent(content) as { calories: number | null; price: number | null }
+  return parseJsonContent(content) as { price: number | null }
 }
 
 /**

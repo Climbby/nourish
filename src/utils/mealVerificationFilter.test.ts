@@ -7,7 +7,6 @@ function parsed(overrides: Partial<ParsedRecipe> = {}): ParsedRecipe {
     ingredients: null,
     ingredientItems: [],
     steps: null,
-    nutrition: null,
     price: null,
     category: 'Completa',
     portions: null,

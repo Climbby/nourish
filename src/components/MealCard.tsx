@@ -5,7 +5,6 @@ import { grocy } from '../api/grocy'
 import { useShowPrices } from '../hooks/useDisplayPrefs'
 import { parseDescription } from '../utils/parseDescription'
 import { eatOutRestaurantName, resolveMealOrigin } from '../utils/mealOrigin'
-import { VerifiedBadge } from './VerifiedBadge'
 
 interface Props {
   recipe: Recipe
@@ -16,11 +15,9 @@ export function MealCard({ recipe, showPortions }: Props) {
   const navigate = useNavigate()
   const showPrices = useShowPrices()
   const [imgError, setImgError] = useState(false)
-  const { nutrition, price, portions, verified, location, origin } = parseDescription(
+  const { price, portions, location, origin } = parseDescription(
     recipe.description ?? ''
   )
-  const nutricaoOk = verified.includes('nutricao')
-  const showMacros = nutrition
   const showPrice = showPrices && price !== null
   const restaurant = eatOutRestaurantName(resolveMealOrigin(origin), location)
 
@@ -61,27 +58,11 @@ export function MealCard({ recipe, showPortions }: Props) {
             <p className="text-[11px] text-nourish-text-dim leading-snug truncate">{restaurant}</p>
           )}
 
-          {(showPrice || showMacros) && (
+          {showPrice && (
             <div className="mt-auto flex items-center justify-between gap-1 flex-wrap">
-              {showPrice && (
-                <span className="text-nourish-primary text-xs font-semibold">
-                  €{price.toFixed(2)}
-                </span>
-              )}
-              {showMacros && (
-                <div className="flex gap-1 items-center">
-                  {nutricaoOk && <VerifiedBadge verified className="mr-0.5" />}
-                  <span className="px-1.5 py-0.5 bg-nourish-surface-high rounded-full text-nourish-text-dim text-xs tabular-nums">
-                    {nutrition.protein}g P
-                  </span>
-                  <span className="px-1.5 py-0.5 bg-nourish-surface-high rounded-full text-nourish-text-dim text-xs tabular-nums">
-                    {nutrition.carbs}g C
-                  </span>
-                  <span className="px-1.5 py-0.5 bg-nourish-surface-high rounded-full text-nourish-text-dim text-xs tabular-nums">
-                    {nutrition.fat}g F
-                  </span>
-                </div>
-              )}
+              <span className="text-nourish-primary text-xs font-semibold">
+                €{price.toFixed(2)}
+              </span>
             </div>
           )}
         </div>

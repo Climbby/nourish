@@ -15,7 +15,6 @@ import {
   resolveIngredientFromProduct,
   resolveUnitGrams,
 } from './ingredientFromProduct'
-import { upsertMacrosSection } from './productNutrition'
 
 function product(id: number, name: string, description: string): Product {
   return {
@@ -353,21 +352,11 @@ describe('resolveUnitGrams', () => {
   })
 
   it('repairs 1 g of mushrooms into 1 pack of the only complete variant', () => {
-    const classic = product(26, 'COGUMELOS DESP. CLASSICA 185G', '[Generico]\nCogumelos')
+    const classic = product(26, 'COGUMELOS DESP. CLASSICA', '[Generico]\nCogumelos')
     const laminados = product(
       42,
       'COGUMELOS LAMINADOS CNT 185GR',
-      upsertMacrosSection(
-        '[NomeCurto]\nCogumelos\n\n[Generico]\nCogumelos\n\n[BuyAmount]\n1\n\n[UnitGrams]\n185',
-        {
-          calories: 22,
-          protein: 3,
-          carbs: 1,
-          fat: 0.3,
-          fibre: 1,
-          source: 'rotulo',
-        }
-      )
+      '[NomeCurto]\nCogumelos\n\n[Generico]\nCogumelos\n\n[BuyAmount]\n1\n\n[UnitGrams]\n185'
     )
     expect(hydrateIngredientFromProducts('Cogumelos', 1, [classic, laminados])).toMatchObject({
       productId: 42,
@@ -378,21 +367,11 @@ describe('resolveUnitGrams', () => {
   })
 
   it('hydrates the in-stock SKU even when a sibling is the complete one', () => {
-    const classic = product(26, 'COGUMELOS DESP. CLASSICA 185G', '[Generico]\nCogumelos')
+    const classic = product(26, 'COGUMELOS DESP. CLASSICA', '[Generico]\nCogumelos')
     const laminados = product(
       42,
       'COGUMELOS LAMINADOS CNT 185GR',
-      upsertMacrosSection(
-        '[NomeCurto]\nCogumelos\n\n[Generico]\nCogumelos\n\n[BuyAmount]\n1\n\n[UnitGrams]\n185',
-        {
-          calories: 22,
-          protein: 3,
-          carbs: 1,
-          fat: 0.3,
-          fibre: 1,
-          source: 'rotulo',
-        }
-      )
+      '[NomeCurto]\nCogumelos\n\n[Generico]\nCogumelos\n\n[BuyAmount]\n1\n\n[UnitGrams]\n185'
     )
     expect(
       hydrateIngredientFromProducts('Cogumelos', 1, [classic, laminados], undefined, { 26: 1 })

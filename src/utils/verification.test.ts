@@ -10,11 +10,15 @@ describe('verification', () => {
   it('parses and upserts verified fields', () => {
     const desc = upsertVerifiedSection(
       buildDespensaDescription(1, 2.5),
-      new Set(['preco', 'calorias'])
+      new Set(['preco'])
     )
-    expect(parseVerifiedFields(desc)).toEqual(new Set(['preco', 'calorias']))
+    expect(parseVerifiedFields(desc)).toEqual(new Set(['preco']))
     expect(isVerified(desc, 'preco')).toBe(true)
-    expect(isVerified(desc, 'nutricao')).toBe(false)
+  })
+
+  it('ignores legacy nutricao/calorias lines', () => {
+    const legacy = ['[BuyAmount]', '1', '', '[Verificado]', 'calorias', 'nutricao', 'preco'].join('\n')
+    expect(parseVerifiedFields(legacy)).toEqual(new Set(['preco']))
   })
 
   it('removes section when empty', () => {

@@ -25,13 +25,11 @@ import {
   type AmountMode,
   type SuggestedFromSteps,
 } from '../utils/ingredientSteps'
-import { IngredientSection, NutritionSection, PriceSection, StepsSection, TimeNotesSection } from './AddMeal'
+import { IngredientSection, PriceSection, StepsSection, TimeNotesSection } from './AddMeal'
 import { AiGenerateButton } from '../components/AiGenerateButton'
 import { MealOriginField } from '../components/MealOriginField'
 import { MealRestaurantField } from '../components/MealRestaurantField'
 import { PhotoField } from '../components/PhotoField'
-import { VerifyCheckbox } from '../components/VerifiedBadge'
-import type { VerifiedField } from '../utils/verification'
 import { resolveMealOrigin, type MealOrigin } from '../utils/mealOrigin'
 import type { Coords } from '../utils/locality'
 import { useShowPrices } from '../hooks/useDisplayPrefs'
@@ -70,17 +68,12 @@ export function EditMeal() {
   const [comoFazer, setComoFazer] = useState('')
   const [timeMinutes, setTimeMinutes] = useState('')
   const [notes, setNotes] = useState('')
-  const [calories, setCalories] = useState('')
-  const [protein, setProtein] = useState('')
-  const [carbs, setCarbs] = useState('')
-  const [fat, setFat] = useState('')
   const [category, setCategory] = useState('')
   const [origin, setOrigin] = useState<MealOrigin>('supermercado')
   const [restaurant, setRestaurant] = useState('')
   const [locationCoords, setLocationCoords] = useState<Coords | null>(null)
   const [portions, setPortions] = useState('')
   const [priceOverride, setPriceOverride] = useState('')
-  const [verifyNutricao, setVerifyNutricao] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [nameError, setNameError] = useState(false)
@@ -193,15 +186,7 @@ export function EditMeal() {
         setTimeMinutes(parsed.timeMinutes !== null ? String(parsed.timeMinutes) : '')
         setNotes(parsed.notes ?? '')
 
-        if (parsed.nutrition) {
-          setCalories(parsed.nutrition.calories > 0 ? String(parsed.nutrition.calories) : '')
-          setProtein(parsed.nutrition.protein > 0 ? String(parsed.nutrition.protein) : '')
-          setCarbs(parsed.nutrition.carbs > 0 ? String(parsed.nutrition.carbs) : '')
-          setFat(parsed.nutrition.fat > 0 ? String(parsed.nutrition.fat) : '')
-        }
-
         if (parsed.price !== null) setPriceOverride(parsed.price.toFixed(2))
-        setVerifyNutricao(parsed.verified.includes('nutricao'))
         setCategory(parsed.category ?? '')
         setOrigin(resolveMealOrigin(parsed.origin))
         setRestaurant(parsed.location ?? '')
@@ -253,13 +238,6 @@ export function EditMeal() {
     try {
       const ingredientNames = ingredientRows.map((r) => r.name.trim()).filter(Boolean)
       const result = await analyzeMeal(name.trim() || 'refeição', ingredientNames, await photoForAi())
-      if (result.calories !== null || result.protein !== null || result.carbs !== null || result.fat !== null) {
-        if (result.calories !== null) setCalories(String(Math.round(result.calories)))
-        if (result.protein !== null) setProtein(String(Math.round(result.protein)))
-        if (result.carbs !== null) setCarbs(String(Math.round(result.carbs)))
-        if (result.fat !== null) setFat(String(Math.round(result.fat)))
-        setVerifyNutricao(false)
-      }
       if (result.totalPrice !== null) {
         setPriceOverride(result.totalPrice.toFixed(2))
       }
@@ -420,23 +398,13 @@ export function EditMeal() {
       let pictureName = existingPhoto
       if (photoFile) pictureName = await grocy.uploadPicture(photoFile)
 
-      const verified = new Set<VerifiedField>()
-      const hasNutricao =
-        (calories.trim() && parseFloat(calories) > 0) ||
-        (protein.trim() && parseFloat(protein) > 0) ||
-        (carbs.trim() && parseFloat(carbs) > 0) ||
-        (fat.trim() && parseFloat(fat) > 0)
-      if (verifyNutricao && hasNutricao) verified.add('nutricao')
-
       const description = buildDescription({
         ingredientRows,
         steps: comoFazer,
-        nutrition: { calories, protein, carbs, fat },
         priceOverride,
         autoTotal,
         category,
         portions: origin === 'supermercado' && portions !== '' ? parseInt(portions, 10) : null,
-        verified,
         origin,
         location: origin === 'restaurante' ? restaurant : null,
         locationCoords: origin === 'restaurante' ? locationCoords : null,
@@ -587,47 +555,6 @@ export function EditMeal() {
             />
           </>
         )}
-
-        <>
-          <NutritionSection
-            calories={calories}
-            protein={protein}
-            carbs={carbs}
-            fat={fat}
-            onChange={{
-              calories: (v) => {
-                setCalories(v)
-                setVerifyNutricao(false)
-              },
-              protein: (v) => {
-                setProtein(v)
-                setVerifyNutricao(false)
-              },
-              carbs: (v) => {
-                setCarbs(v)
-                setVerifyNutricao(false)
-              },
-              fat: (v) => {
-                setFat(v)
-                setVerifyNutricao(false)
-              },
-            }}
-            inputClass={inputClass}
-            labelClass={labelClass}
-          />
-          <VerifyCheckbox
-            id="edit-verify-nutricao"
-            checked={verifyNutricao}
-            onChange={setVerifyNutricao}
-            label="Nutrição verificada"
-            disabled={
-              !(calories.trim() && parseFloat(calories) > 0) &&
-              !(protein.trim() && parseFloat(protein) > 0) &&
-              !(carbs.trim() && parseFloat(carbs) > 0) &&
-              !(fat.trim() && parseFloat(fat) > 0)
-            }
-          />
-        </>
 
         {(origin !== 'restaurante' || showPrices) && (
           <PriceSection

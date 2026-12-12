@@ -21,7 +21,6 @@ function parsed(price: number | null): ParsedRecipe {
     ingredients: null,
     ingredientItems: [],
     steps: null,
-    nutrition: null,
     price,
     category: null,
     portions: null,

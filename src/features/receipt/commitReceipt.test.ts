@@ -7,7 +7,6 @@ import {
   getStoreFromDesc,
   getUnitGramsFromDesc,
 } from '../../utils/despensaAnalytics'
-import { getMacrosFromDesc } from '../../utils/productNutrition'
 import { buildReviewLines } from './buildReviewLines'
 import { hydrateDraftGenericos, loadReceiptDrafts, upsertReceiptDraft } from './receiptDrafts'
 import { getAliasProductId, setAlias } from './receiptAliases'
@@ -291,7 +290,7 @@ describe('commitReceiptLines never duplicates or overwrites the wrong product', 
   })
 
   it.each([null, 'Atum em azeite'])(
-    'keeps [UnitGrams], macros and [NomeCurto] (%j) on update',
+    'keeps [UnitGrams] and [NomeCurto] (%j) on update and drops the legacy [Nutricao100] block',
     async (nomeCurto) => {
       const tuna = detailed(nomeCurto)
       mockGetProduct.mockResolvedValue(tuna)
@@ -305,7 +304,7 @@ describe('commitReceiptLines never duplicates or overwrites the wrong product', 
       expect(getGenericoFromDesc(desc)).toBe('Conservas')
       expect(getNomeCurtoFromDesc(desc)).toBe(nomeCurto)
       expect(getUnitGramsFromDesc(desc)).toBe(85)
-      expect(getMacrosFromDesc(desc)).toEqual(getMacrosFromDesc(tuna.description))
+      expect(desc).not.toContain('Nutricao100')
     }
   )
 

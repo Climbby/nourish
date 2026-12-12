@@ -65,12 +65,11 @@ export function medianRecipePrice(recipes: Recipe[]): number | null {
   return prices.length % 2 === 0 ? (prices[mid - 1] + prices[mid]) / 2 : prices[mid]
 }
 
-/** Portions, nutrition presence, category. */
+/** Portions and category. */
 export function scoreBasicAttributes(recipe: Recipe): number {
-  const { portions, category, nutrition } = parseDescription(recipe.description ?? '')
+  const { portions, category } = parseDescription(recipe.description ?? '')
   let score = 0
   if ((portions ?? 0) > 0) score += 6
-  if (nutrition) score += 2
   if (category === 'Completa') score += 1
   return score
 }
@@ -78,7 +77,7 @@ export function scoreBasicAttributes(recipe: Recipe): number {
 /**
  * Cheap → lower price vs catalog median.
  * Taste (Preferidos) → favourites, but penalise often/recently eaten to avoid repeats.
- * Balanced (Nutritivo) → no extra bias.
+ * Balanced → no extra bias.
  */
 export function scorePreference(
   recipe: Recipe,

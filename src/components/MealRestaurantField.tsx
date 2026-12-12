@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Coords, NearbyRestaurant } from '../utils/locality'
-import { findNearbyRestaurants, formatDistanceKm, searchRestaurants } from '../utils/locality'
+import {
+  findNearbyRestaurants,
+  formatDistanceKm,
+  matchNearbyByName,
+  searchRestaurants,
+} from '../utils/locality'
 import { getCurrentPosition } from '../utils/supermarketSearch'
 
 interface Props {
@@ -12,7 +17,7 @@ interface Props {
   biasCoords?: Coords | null
 }
 
-/** Eat-out identity: restaurant name + optional GPS (map directions and distance). */
+/** Eat-out identity: restaurant name + optional coords (map pin and distance). */
 export function MealRestaurantField({
   restaurant,
   coords,
@@ -31,15 +36,35 @@ export function MealRestaurantField({
     setLoading(true)
     setGpsError(null)
     try {
-      const next = await getCurrentPosition()
-      const found = await findNearbyRestaurants(next)
-      setNearby(found)
+      const here = await getCurrentPosition()
+      const found = await findNearbyRestaurants(here)
       setMatches([])
-      if (!restaurant.trim() && found.length > 0) {
-        suppressSearch.current = true
-        onChange(found[0].name, found[0].coords)
+      const typed = restaurant.trim()
+
+      if (!typed) {
+        // Nothing typed yet: the closest place is the best guess.
+        if (found.length > 0) {
+          setNearby([])
+          suppressSearch.current = true
+          onChange(found[0].name, found[0].coords)
+        } else {
+          setNearby([])
+          setGpsError('Nenhum restaurante encontrado por perto. Escreve o nome para pesquisar.')
+        }
+        return
+      }
+
+      // A name is already typed: never replace its destination with raw GPS.
+      // Use a nearby place with a similar name, otherwise let the user pick one.
+      const match = matchNearbyByName(typed, found)
+      if (match) {
+        setNearby([])
+        onChange(restaurant, match.coords)
       } else {
-        onChange(restaurant, next)
+        setNearby(found)
+        if (found.length === 0) {
+          setGpsError('Nenhum restaurante encontrado por perto. Escreve o nome para pesquisar.')
+        }
       }
     } catch {
       setGpsError('Não foi possível obter a localização.')
@@ -113,8 +138,8 @@ export function MealRestaurantField({
           type="button"
           onClick={handleHere}
           disabled={loading}
-          title="Guardar GPS para mostrar a distância"
-          aria-label="Guardar GPS para mostrar a distância"
+          title="Encontrar restaurantes perto de ti"
+          aria-label="Encontrar restaurantes perto de ti"
           className="shrink-0 px-3 py-2 rounded-xl bg-nourish-surface-high border border-nourish-border text-nourish-text text-sm font-semibold disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-nourish-primary"
         >
           {loading ? '…' : 'Estou aqui'}

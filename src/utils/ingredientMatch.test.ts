@@ -9,7 +9,6 @@ import {
   variantChoiceLabel,
   variantChoicesForIngredient,
 } from './ingredientMatch'
-import { upsertMacrosSection, type ProductMacros } from './productNutrition'
 
 function product(id: number, name: string, description: string | null): Product {
   return {
@@ -25,20 +24,8 @@ function product(id: number, name: string, description: string | null): Product 
   }
 }
 
-const macros: ProductMacros = {
-  calories: 22,
-  protein: 3,
-  carbs: 1,
-  fat: 0.3,
-  fibre: 1,
-  source: 'rotulo',
-}
-
 function completeDesc(extra: string): string {
-  return upsertMacrosSection(
-    `${extra}\n\n[BuyAmount]\n1\n\n[UnitGrams]\n185`,
-    macros
-  )
+  return `${extra}\n\n[BuyAmount]\n1\n\n[UnitGrams]\n185`
 }
 
 const mushrooms = [
@@ -109,7 +96,7 @@ describe('resolveProductForIngredient', () => {
   })
 
   it('picks the only complete variant without asking', () => {
-    const classic = product(26, 'COGUMELOS DESP. CLASSICA 185G', '[Generico]\nCogumelos')
+    const classic = product(26, 'COGUMELOS DESP. CLASSICA', '[Generico]\nCogumelos')
     const laminados = product(
       42,
       'COGUMELOS LAMINADOS CNT 185GR',
@@ -122,7 +109,7 @@ describe('resolveProductForIngredient', () => {
   })
 
   it('picks the in-stock SKU even if another variant is complete', () => {
-    const classic = product(26, 'COGUMELOS DESP. CLASSICA 185G', '[Generico]\nCogumelos')
+    const classic = product(26, 'COGUMELOS DESP. CLASSICA', '[Generico]\nCogumelos')
     const laminados = product(
       42,
       'COGUMELOS LAMINADOS CNT 185GR',

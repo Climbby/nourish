@@ -1,7 +1,8 @@
 /** Fields that can be marked as manually verified in description storage. */
-export type VerifiedField = 'preco' | 'nutricao' | 'calorias'
+export type VerifiedField = 'preco'
 
-const FIELD_SET = new Set<string>(['preco', 'nutricao', 'calorias'])
+// Legacy `nutricao` / `calorias` lines in old [Verificado] blocks are ignored.
+const FIELD_SET = new Set<string>(['preco'])
 
 export function isVerifiedField(s: string): s is VerifiedField {
   return FIELD_SET.has(s)
