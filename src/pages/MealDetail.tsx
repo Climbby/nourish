@@ -139,6 +139,7 @@ function SiblingMealRow({ recipe, showPrices }: { recipe: Recipe; showPrices: bo
     <li>
       <Link
         to={`/meal/${recipe.id}`}
+        replace
         className="-mx-2 flex items-center gap-3 rounded-xl px-2 py-2 transition-opacity hover:opacity-90 active:opacity-75 focus:outline-none focus-visible:ring-2 focus-visible:ring-nourish-primary"
       >
         {recipe.picture_file_name ? (
