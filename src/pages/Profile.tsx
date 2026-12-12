@@ -111,7 +111,7 @@ export function Profile() {
   }, [])
 
   return (
-    <div className="min-h-screen bg-nourish-bg">
+    <div className="min-h-screen bg-nourish-bg flex flex-col">
       <header
         className="sticky top-0 z-20 px-4 pb-3 border-b border-nourish-border bg-nourish-bg"
         style={{
@@ -124,9 +124,8 @@ export function Profile() {
         </div>
       </header>
 
-      <main className="p-4 space-y-5" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 88px)' }}>
-        <>
-            <section className="space-y-3">
+      <main className="flex-1 flex flex-col gap-5 p-4" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 88px)' }}>
+        <section className="space-y-3">
               <h2 className="text-xs font-semibold text-nourish-primary uppercase tracking-wider">
                 Aparência
               </h2>
@@ -190,7 +189,7 @@ export function Profile() {
               </div>
             </section>
 
-            <section className="space-y-3">
+        <section className="mt-auto space-y-3 pt-4">
               <div className="flex items-center gap-1.5">
                 <h2 className="text-xs font-semibold text-nourish-primary uppercase tracking-wider">
                   App
@@ -227,7 +226,6 @@ export function Profile() {
                 </button>
               </div>
             </section>
-        </>
       </main>
 
       <BottomNav />
