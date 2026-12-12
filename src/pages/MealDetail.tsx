@@ -3,7 +3,6 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { grocy } from '../api/grocy'
 import type { Product, QuantityUnit, Recipe, RecipeIngredient } from '../types/grocy'
 import { Spinner } from '../components/Spinner'
-import { VerifiedBadge } from '../components/VerifiedBadge'
 import { parseDescription, parseSteps } from '../utils/parseDescription'
 import { eatOutRestaurantName, isRestaurantMeal, mealOriginLabel, resolveMealOrigin } from '../utils/mealOrigin'
 import { useFavourites } from '../hooks/useFavourites'
@@ -75,27 +74,33 @@ function ExternalIcon() {
   )
 }
 
+function MapPinIcon() {
+  return (
+    <svg
+      className="w-5 h-5 shrink-0 mt-0.5 text-nourish-text-dim"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 21s-7-6.1-7-11.5a7 7 0 1 1 14 0C19 14.9 12 21 12 21Z" />
+      <circle cx="12" cy="9.5" r="2.5" />
+    </svg>
+  )
+}
+
 function PlaceInfo({ name, detail }: { name: string | null; detail: string }) {
   return (
     <div className="min-w-0 flex-1">
       {name && (
-        <p className="text-base font-semibold leading-snug text-nourish-primary break-words">{name}</p>
+        <p className="text-base font-medium leading-snug text-nourish-primary break-words">{name}</p>
       )}
       {detail && (
         <p className={`text-sm text-nourish-text-dim tabular-nums ${name ? 'mt-0.5' : ''}`}>{detail}</p>
       )}
-    </div>
-  )
-}
-
-function PriceRow({ label, price, verified }: { label: string; price: number; verified: boolean }) {
-  return (
-    <div className="flex items-center justify-between gap-3 px-4 py-3.5">
-      <span className="text-sm text-nourish-text-dim">{label}</span>
-      <span className="inline-flex items-center gap-1.5">
-        {verified && <VerifiedBadge verified />}
-        <span className="text-base font-semibold text-nourish-text tabular-nums">€{price.toFixed(2)}</span>
-      </span>
     </div>
   )
 }
@@ -281,10 +286,9 @@ export function MealDetail() {
       ? localityLabel
       : null
   const stepLines = restaurant ? [] : parseSteps(steps)
-  const priceVerified = parsed.verified.includes('preco')
   const showPrice = showPrices && price !== null
   const placeLine = [distanceLabel, shownLocality].filter(Boolean).join(' · ')
-  const hasPlace = !!(restaurantName || parsed.locationCoords || placeLine)
+  const hasPlace = restaurant && !!(restaurantName || parsed.locationCoords)
   const meta = [
     mealOriginLabel(origin),
     !restaurant && parsed.timeMinutes !== null ? `${parsed.timeMinutes} min` : null,
@@ -310,46 +314,45 @@ export function MealDetail() {
       )}
 
       <div className="px-4 pt-5 space-y-6">
-        <div className="space-y-1.5">
-          <h1 className="text-[22px] font-semibold leading-snug text-nourish-text break-words">
-            {recipe.name}
-          </h1>
-          <p className="text-sm text-nourish-text-dim tabular-nums">
+        <div>
+          <div className="flex items-baseline justify-between gap-4">
+            <h1 className="min-w-0 text-[22px] font-semibold leading-snug text-nourish-text break-words">
+              {recipe.name}
+            </h1>
+            {showPrice && (
+              <span
+                className="shrink-0 text-[22px] font-semibold leading-snug text-white tabular-nums"
+                aria-label={`${restaurant ? 'Preço' : 'Custo'} €${price.toFixed(2)}`}
+              >
+                €{price.toFixed(2)}
+              </span>
+            )}
+          </div>
+          <p className="mt-1.5 text-sm text-nourish-text-dim tabular-nums">
             {meta.join(' · ')}
           </p>
+
+          {hasPlace && (
+            mapHref ? (
+              <a
+                href={mapHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={restaurantName ? `Ver ${restaurantName} no Google Maps` : 'Ver no Google Maps'}
+                className="-mx-2 mt-3 flex items-start gap-3 rounded-xl px-2 py-3 transition-opacity hover:opacity-90 active:opacity-75 focus:outline-none focus-visible:ring-2 focus-visible:ring-nourish-primary"
+              >
+                <MapPinIcon />
+                <PlaceInfo name={restaurantName ?? 'Ver no Google Maps'} detail={placeLine} />
+                <span className="mt-1"><ExternalIcon /></span>
+              </a>
+            ) : (
+              <div className="mt-3 flex items-start gap-3 py-3">
+                <MapPinIcon />
+                <PlaceInfo name={restaurantName} detail={placeLine} />
+              </div>
+            )
+          )}
         </div>
-
-        {restaurant && (hasPlace || showPrice) && (
-          <div className="bg-nourish-surface border border-nourish-border rounded-2xl divide-y divide-nourish-border">
-            {hasPlace && (
-              mapHref ? (
-                <a
-                  href={mapHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={restaurantName ? `Ver ${restaurantName} no Google Maps` : 'Ver no Google Maps'}
-                  className="flex items-center gap-3 p-4 rounded-2xl focus:outline-none focus:ring-2 focus:ring-inset focus:ring-nourish-primary active:bg-nourish-surface-high"
-                >
-                  <PlaceInfo name={restaurantName ?? 'Ver no Google Maps'} detail={placeLine} />
-                  <ExternalIcon />
-                </a>
-              ) : (
-                <div className="flex items-center gap-3 p-4">
-                  <PlaceInfo name={restaurantName} detail={placeLine} />
-                </div>
-              )
-            )}
-            {showPrice && (
-              <PriceRow label="Preço" price={price} verified={priceVerified} />
-            )}
-          </div>
-        )}
-
-        {!restaurant && showPrice && (
-          <div className="bg-nourish-surface border border-nourish-border rounded-2xl">
-            <PriceRow label="Custo" price={price} verified={priceVerified} />
-          </div>
-        )}
 
         {!restaurant && ingredients.length > 0 && (
           <section>
