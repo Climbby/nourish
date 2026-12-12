@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import { grocy } from '../api/grocy'
 import type { Recipe } from '../types/grocy'
 import { useShowPrices } from '../hooks/useDisplayPrefs'
-import { useShowNutrition } from '../hooks/useShowNutrition'
 import { parseDescription } from '../utils/parseDescription'
 import { eatOutRestaurantName, resolveMealOrigin } from '../utils/mealOrigin'
 
@@ -15,10 +14,9 @@ interface Props {
 
 /** Compact meal row — same layout as Escolher / list view on Refeições. */
 export function MealListRow({ recipe, onClick, trailing }: Props) {
-  const showNutrition = useShowNutrition()
   const showPrices = useShowPrices()
   const { price, nutrition, location, origin } = parseDescription(recipe.description ?? '')
-  const showMacros = showNutrition && nutrition
+  const showMacros = nutrition
   const showPrice = showPrices && price != null
   const restaurant = eatOutRestaurantName(resolveMealOrigin(origin), location)
 

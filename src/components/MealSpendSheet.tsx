@@ -1,5 +1,4 @@
 import { useShowPrices } from '../hooks/useDisplayPrefs'
-import { useShowNutrition } from '../hooks/useShowNutrition'
 import type { MealSpendRow } from '../utils/mealStats'
 import { formatTripCost } from '../utils/visitTripCost'
 
@@ -11,7 +10,6 @@ interface Props {
 }
 
 export function MealSpendSheet({ meals, periodLabel, totalSpendEur, onClose }: Props) {
-  const showNutrition = useShowNutrition()
   const showPrices = useShowPrices()
   return (
     <div className="fixed inset-0 z-50 bg-black/60" onClick={onClose}>
@@ -69,7 +67,7 @@ export function MealSpendSheet({ meals, periodLabel, totalSpendEur, onClose }: P
                     <span className="text-nourish-text-dim"> · {meal.time}</span>
                   )}
                 </p>
-                {showNutrition && meal.calories != null && meal.calories > 0 && (
+                {meal.calories != null && meal.calories > 0 && (
                   <p className="text-xs text-nourish-text-dim tabular-nums">
                     {Math.round(meal.calories)} kcal
                   </p>

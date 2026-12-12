@@ -34,7 +34,6 @@ import { VerifyCheckbox } from '../components/VerifiedBadge'
 import type { VerifiedField } from '../utils/verification'
 import { resolveMealOrigin, type MealOrigin } from '../utils/mealOrigin'
 import type { Coords } from '../utils/locality'
-import { useShowNutrition } from '../hooks/useShowNutrition'
 import { useShowPrices } from '../hooks/useDisplayPrefs'
 import { useGenericoFavorites } from '../hooks/useGenericoFavorites'
 
@@ -56,7 +55,6 @@ const labelClass = 'block text-sm font-medium text-nourish-text-dim mb-1.5'
 export function EditMeal() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const showNutrition = useShowNutrition()
   const showPrices = useShowPrices()
   const rowIdRef = useRef(1)
 
@@ -590,48 +588,46 @@ export function EditMeal() {
           </>
         )}
 
-        {showNutrition && (
-          <>
-            <NutritionSection
-              calories={calories}
-              protein={protein}
-              carbs={carbs}
-              fat={fat}
-              onChange={{
-                calories: (v) => {
-                  setCalories(v)
-                  setVerifyNutricao(false)
-                },
-                protein: (v) => {
-                  setProtein(v)
-                  setVerifyNutricao(false)
-                },
-                carbs: (v) => {
-                  setCarbs(v)
-                  setVerifyNutricao(false)
-                },
-                fat: (v) => {
-                  setFat(v)
-                  setVerifyNutricao(false)
-                },
-              }}
-              inputClass={inputClass}
-              labelClass={labelClass}
-            />
-            <VerifyCheckbox
-              id="edit-verify-nutricao"
-              checked={verifyNutricao}
-              onChange={setVerifyNutricao}
-              label="Nutrição verificada"
-              disabled={
-                !(calories.trim() && parseFloat(calories) > 0) &&
-                !(protein.trim() && parseFloat(protein) > 0) &&
-                !(carbs.trim() && parseFloat(carbs) > 0) &&
-                !(fat.trim() && parseFloat(fat) > 0)
-              }
-            />
-          </>
-        )}
+        <>
+          <NutritionSection
+            calories={calories}
+            protein={protein}
+            carbs={carbs}
+            fat={fat}
+            onChange={{
+              calories: (v) => {
+                setCalories(v)
+                setVerifyNutricao(false)
+              },
+              protein: (v) => {
+                setProtein(v)
+                setVerifyNutricao(false)
+              },
+              carbs: (v) => {
+                setCarbs(v)
+                setVerifyNutricao(false)
+              },
+              fat: (v) => {
+                setFat(v)
+                setVerifyNutricao(false)
+              },
+            }}
+            inputClass={inputClass}
+            labelClass={labelClass}
+          />
+          <VerifyCheckbox
+            id="edit-verify-nutricao"
+            checked={verifyNutricao}
+            onChange={setVerifyNutricao}
+            label="Nutrição verificada"
+            disabled={
+              !(calories.trim() && parseFloat(calories) > 0) &&
+              !(protein.trim() && parseFloat(protein) > 0) &&
+              !(carbs.trim() && parseFloat(carbs) > 0) &&
+              !(fat.trim() && parseFloat(fat) > 0)
+            }
+          />
+        </>
 
         {(origin !== 'restaurante' || showPrices) && (
           <PriceSection

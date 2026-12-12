@@ -8,7 +8,6 @@ import { eatOutRestaurantName, isRestaurantMeal, mealOriginLabel, resolveMealOri
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { useFavourites } from '../hooks/useFavourites'
 import { useShowPrices } from '../hooks/useDisplayPrefs'
-import { useShowNutrition } from '../hooks/useShowNutrition'
 import { getLastNavPath } from '../utils/navMemory'
 import { deriveRecipeNutrition, isNutritionComplete } from '../utils/productNutrition'
 import { makeProductMacroLookup } from '../utils/recipeNutrition'
@@ -64,7 +63,6 @@ export function MealDetail() {
   const navigate = useNavigate()
   const { isFavourite, toggle } = useFavourites()
   const { favorites } = useGenericoFavorites()
-  const showNutrition = useShowNutrition()
   const showPrices = useShowPrices()
   const [recipe, setRecipe] = useState<Recipe | null>(null)
   const [ingredients, setIngredients] = useState<RecipeIngredient[]>([])
@@ -336,9 +334,9 @@ export function MealDetail() {
           </div>
         )}
 
-        {((showNutrition && shownNutrition) || (!restaurant && showPrices && price !== null)) && (
+        {(shownNutrition || (!restaurant && showPrices && price !== null)) && (
           <div className="bg-nourish-surface border border-nourish-border rounded-2xl p-4 space-y-3">
-            {showNutrition && shownNutrition && (
+            {shownNutrition && (
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <span className="text-[10px] uppercase tracking-wider font-semibold text-nourish-text-dim">
@@ -373,7 +371,7 @@ export function MealDetail() {
             {!restaurant && showPrices && price !== null && (
               <div
                 className={`flex items-center justify-between ${
-                  showNutrition && shownNutrition ? 'border-t border-nourish-border pt-3' : ''
+                  shownNutrition ? 'border-t border-nourish-border pt-3' : ''
                 }`}
               >
                 <span className="text-nourish-text-dim text-sm">Custo</span>

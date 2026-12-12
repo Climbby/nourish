@@ -13,8 +13,6 @@ export interface DisplayPrefs {
   mealListView: MealListView
   /** When true, hide € on browsing UI and the eat-out meal form price field. */
   hidePrices: boolean
-  /** When true, hide macros/kcal bars even if profile/objectivos are on. */
-  hideNutrition: boolean
   /** When true, hide meals with no photo. */
   hideProductsWithoutImage: boolean
 }
@@ -24,7 +22,6 @@ export const DEFAULT_DISPLAY_PREFS: DisplayPrefs = {
   mealSort: DEFAULT_MEAL_SORT,
   mealListView: 'cards',
   hidePrices: false,
-  hideNutrition: false,
   hideProductsWithoutImage: false,
 }
 
@@ -37,7 +34,6 @@ function load(key: string): DisplayPrefs {
       merged.mealListView = DEFAULT_DISPLAY_PREFS.mealListView
     }
     merged.hidePrices = Boolean(merged.hidePrices)
-    merged.hideNutrition = Boolean(merged.hideNutrition)
     merged.hideProductsWithoutImage = Boolean(merged.hideProductsWithoutImage)
     return merged
   } catch {

@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom'
 import type { Recipe } from '../types/grocy'
 import { grocy } from '../api/grocy'
 import { useShowPrices } from '../hooks/useDisplayPrefs'
-import { useShowNutrition } from '../hooks/useShowNutrition'
 import { parseDescription } from '../utils/parseDescription'
 import { eatOutRestaurantName, resolveMealOrigin } from '../utils/mealOrigin'
 import { VerifiedBadge } from './VerifiedBadge'
@@ -15,14 +14,13 @@ interface Props {
 
 export function MealCard({ recipe, showPortions }: Props) {
   const navigate = useNavigate()
-  const showNutrition = useShowNutrition()
   const showPrices = useShowPrices()
   const [imgError, setImgError] = useState(false)
   const { nutrition, price, portions, verified, location, origin } = parseDescription(
     recipe.description ?? ''
   )
   const nutricaoOk = verified.includes('nutricao')
-  const showMacros = showNutrition && nutrition
+  const showMacros = nutrition
   const showPrice = showPrices && price !== null
   const restaurant = eatOutRestaurantName(resolveMealOrigin(origin), location)
 

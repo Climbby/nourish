@@ -42,7 +42,7 @@ export function ProfilePicker({ embedded = false, onPicked }: ProfilePickerProps
       {loading ? (
         <p className="text-sm text-nourish-text-dim text-center">A carregar…</p>
       ) : (
-        <div className="grid grid-cols-2 gap-3" role="group" aria-label="Perfis">
+        <div className="flex flex-col gap-3" role="group" aria-label="Perfis">
           {profiles.map((p) => {
             const active = activeId === p.id
             return (
@@ -54,10 +54,10 @@ export function ProfilePicker({ embedded = false, onPicked }: ProfilePickerProps
                   selectProfile(p.id)
                   onPicked?.()
                 }}
-                className={`min-h-12 rounded-xl px-3 text-sm font-semibold truncate border transition-colors focus:outline-none focus:ring-2 focus:ring-nourish-primary ${
+                className={`min-h-12 rounded-xl px-4 text-base truncate border transition-colors focus:outline-none focus:ring-2 focus:ring-nourish-primary ${
                   active
-                    ? 'bg-nourish-primary text-nourish-on-primary border-nourish-primary'
-                    : 'bg-nourish-surface text-nourish-text border-nourish-border active:border-nourish-primary'
+                    ? 'bg-nourish-primary text-nourish-on-primary border-nourish-primary font-bold'
+                    : 'bg-nourish-surface text-nourish-text border-nourish-border font-semibold active:border-nourish-primary'
                 }`}
               >
                 {p.name}

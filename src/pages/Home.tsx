@@ -7,6 +7,7 @@ import { Checkbox } from '../components/Checkbox'
 import { ConnectionError } from '../components/ConnectionError'
 import { Spinner } from '../components/Spinner'
 import { BottomNav } from '../components/BottomNav'
+import { ProfileSwitcher } from '../components/ProfileSwitcher'
 import { useDisplayPrefs } from '../hooks/useDisplayPrefs'
 import { useFavourites } from '../hooks/useFavourites'
 import { useMealAccessOrder } from '../hooks/useMealAccessOrder'
@@ -292,6 +293,7 @@ export function Home() {
           <div className="flex-1 min-w-0">
             <h1 className="text-2xl font-bold text-nourish-text leading-none">Nourish</h1>
           </div>
+          <ProfileSwitcher />
         </div>
 
         {feedback && (

@@ -40,7 +40,6 @@ import { PhotoField } from '../components/PhotoField'
 import { type MealOrigin } from '../utils/mealOrigin'
 import type { Coords } from '../utils/locality'
 import { fetchAtHome, originFromAtHome } from '../utils/haPresence'
-import { useShowNutrition } from '../hooks/useShowNutrition'
 import { useShowPrices } from '../hooks/useDisplayPrefs'
 import { CATEGORY_FOR_ROLE, isPartRole } from '../utils/mealRole'
 
@@ -90,7 +89,6 @@ const labelClass = 'block text-sm font-medium text-nourish-text-dim mb-1.5'
 export function AddMeal() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const showNutrition = useShowNutrition()
   const showPrices = useShowPrices()
   const rowIdRef = useRef(1)
 
@@ -397,14 +395,13 @@ export function AddMeal() {
   function buildDespensaVerified(): Set<VerifiedField> {
     const v = new Set<VerifiedField>()
     if (verifyPrice && unitPrice.trim() && parseFloat(unitPrice) > 0) v.add('preco')
-    if (showNutrition && verifyCalories && calories.trim() && parseFloat(calories) > 0) v.add('calorias')
+    if (verifyCalories && calories.trim() && parseFloat(calories) > 0) v.add('calorias')
     return v
   }
 
   function buildMealVerified(): Set<VerifiedField> {
     const v = new Set<VerifiedField>()
     const hasNutricao =
-      showNutrition &&
       ((calories.trim() && parseFloat(calories) > 0) ||
         (protein.trim() && parseFloat(protein) > 0) ||
         (carbs.trim() && parseFloat(carbs) > 0) ||
@@ -428,7 +425,7 @@ export function AddMeal() {
           qu_id_stock: DEFAULT_QU_ID,
           qu_id_consume: DEFAULT_QU_ID,
           qu_id_price: DEFAULT_QU_ID,
-          calories: showNutrition && calories ? parseFloat(calories) : null,
+          calories: calories ? parseFloat(calories) : null,
           active: 1,
           quick_consume_amount: 1,
           default_best_before_days: 0,
@@ -456,9 +453,7 @@ export function AddMeal() {
         const description = buildDescription({
           ingredientRows,
           steps: comoFazer,
-          nutrition: showNutrition
-            ? { calories, protein, carbs, fat }
-            : { calories: '', protein: '', carbs: '', fat: '' },
+          nutrition: { calories, protein, carbs, fat },
           priceOverride,
           autoTotal,
           category,
@@ -533,31 +528,29 @@ export function AddMeal() {
 
         {isDespensa ? (
           <>
-            {showNutrition && (
-              <div>
-                <label className={labelClass}>Calorias (por unidade)</label>
-                <input
-                  type="number"
-                  value={calories}
-                  onChange={(e) => {
-                    setCalories(e.target.value)
-                    setVerifyCalories(false)
-                  }}
-                  placeholder="ex: 52"
-                  min="0"
-                  className={inputClass}
+            <div>
+              <label className={labelClass}>Calorias (por unidade)</label>
+              <input
+                type="number"
+                value={calories}
+                onChange={(e) => {
+                  setCalories(e.target.value)
+                  setVerifyCalories(false)
+                }}
+                placeholder="ex: 52"
+                min="0"
+                className={inputClass}
+              />
+              <div className="mt-1.5">
+                <VerifyCheckbox
+                  id="despensa-verify-calories"
+                  checked={verifyCalories}
+                  onChange={setVerifyCalories}
+                  label="Calorias verificadas"
+                  disabled={!calories.trim() || parseFloat(calories) <= 0}
                 />
-                <div className="mt-1.5">
-                  <VerifyCheckbox
-                    id="despensa-verify-calories"
-                    checked={verifyCalories}
-                    onChange={setVerifyCalories}
-                    label="Calorias verificadas"
-                    disabled={!calories.trim() || parseFloat(calories) <= 0}
-                  />
-                </div>
               </div>
-            )}
+            </div>
             <div>
               <label className={labelClass}>Preço (por unidade, €)</label>
               <input
@@ -661,48 +654,46 @@ export function AddMeal() {
                 />
               </>
             )}
-            {showNutrition && (
-              <>
-                <NutritionSection
-                  calories={calories}
-                  protein={protein}
-                  carbs={carbs}
-                  fat={fat}
-                  onChange={{
-                    calories: (v) => {
-                      setCalories(v)
-                      setVerifyNutricao(false)
-                    },
-                    protein: (v) => {
-                      setProtein(v)
-                      setVerifyNutricao(false)
-                    },
-                    carbs: (v) => {
-                      setCarbs(v)
-                      setVerifyNutricao(false)
-                    },
-                    fat: (v) => {
-                      setFat(v)
-                      setVerifyNutricao(false)
-                    },
-                  }}
-                  inputClass={inputClass}
-                  labelClass={labelClass}
-                />
-                <VerifyCheckbox
-                  id="meal-verify-nutricao"
-                  checked={verifyNutricao}
-                  onChange={setVerifyNutricao}
-                  label="Nutrição verificada"
-                  disabled={
-                    !(calories.trim() && parseFloat(calories) > 0) &&
-                    !(protein.trim() && parseFloat(protein) > 0) &&
-                    !(carbs.trim() && parseFloat(carbs) > 0) &&
-                    !(fat.trim() && parseFloat(fat) > 0)
-                  }
-                />
-              </>
-            )}
+            <>
+              <NutritionSection
+                calories={calories}
+                protein={protein}
+                carbs={carbs}
+                fat={fat}
+                onChange={{
+                  calories: (v) => {
+                    setCalories(v)
+                    setVerifyNutricao(false)
+                  },
+                  protein: (v) => {
+                    setProtein(v)
+                    setVerifyNutricao(false)
+                  },
+                  carbs: (v) => {
+                    setCarbs(v)
+                    setVerifyNutricao(false)
+                  },
+                  fat: (v) => {
+                    setFat(v)
+                    setVerifyNutricao(false)
+                  },
+                }}
+                inputClass={inputClass}
+                labelClass={labelClass}
+              />
+              <VerifyCheckbox
+                id="meal-verify-nutricao"
+                checked={verifyNutricao}
+                onChange={setVerifyNutricao}
+                label="Nutrição verificada"
+                disabled={
+                  !(calories.trim() && parseFloat(calories) > 0) &&
+                  !(protein.trim() && parseFloat(protein) > 0) &&
+                  !(carbs.trim() && parseFloat(carbs) > 0) &&
+                  !(fat.trim() && parseFloat(fat) > 0)
+                }
+              />
+            </>
             {(origin !== 'restaurante' || showPrices) && (
               <PriceSection
                 autoTotal={origin === 'supermercado' ? autoTotal : 0}
