@@ -10,6 +10,8 @@ import {
   findNearbyRestaurants,
   searchRestaurants,
   suggestRestaurantAt,
+  resolveLocalityLabel,
+  clearLocalityMemoryCache,
 } from './locality'
 import type { NearbyRestaurant } from './locality'
 
@@ -202,5 +204,51 @@ describe('decideHereAction', () => {
   it('asks the user to choose when a typed name matches nothing nearby', () => {
     expect(decideHereAction('Pizzaria Roma', found)).toEqual({ kind: 'choose' })
     expect(decideHereAction('Pizzaria Roma', [])).toEqual({ kind: 'none' })
+  })
+})
+
+describe('resolveLocalityLabel', () => {
+  const penela = { latitude: 40.0271, longitude: -8.3895 }
+  const reply = (props: object) => ({
+    ok: true,
+    json: async () => ({ features: [{ properties: props }] }),
+  })
+
+  afterEach(() => {
+    clearLocalityMemoryCache()
+    try {
+      localStorage.clear()
+    } catch {
+      /* no storage */
+    }
+  })
+
+  it('returns generic locality and caches nearby points', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(reply({ town: 'Penela', county: 'Coimbra' }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await resolveLocalityLabel(penela)).toBe('Penela, Coimbra')
+    expect(await resolveLocalityLabel({ latitude: 40.02712, longitude: -8.38948 })).toBe(
+      'Penela, Coimbra'
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('reuses localStorage after the memory cache is cleared', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(reply({ town: 'Penela', county: 'Coimbra' }))
+    vi.stubGlobal('fetch', fetchMock)
+    await resolveLocalityLabel(penela)
+    clearLocalityMemoryCache()
+    expect(await resolveLocalityLabel(penela)).toBe('Penela, Coimbra')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns null when fetch fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    expect(await resolveLocalityLabel(penela)).toBeNull()
+  })
+
+  it('returns null on a non-ok response', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }))
+    expect(await resolveLocalityLabel(penela)).toBeNull()
   })
 })

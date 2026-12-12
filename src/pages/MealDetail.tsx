@@ -12,7 +12,7 @@ import { ingredientDisplayName } from '../utils/despensaAnalytics'
 import { displayNameForIngredient } from '../utils/ingredientMatch'
 import { useGenericoFavorites } from '../hooks/useGenericoFavorites'
 import { asCoords, fetchHomeCoords } from '../utils/homeCoords'
-import { distanceFromHome, formatDistanceKm, mapsPlaceUrl } from '../utils/locality'
+import { distanceFromHome, formatDistanceKm, mapsPlaceUrl, resolveLocalityLabel } from '../utils/locality'
 import { getCurrentPosition } from '../utils/supermarketSearch'
 
 function PencilIcon() {
@@ -73,6 +73,7 @@ export function MealDetail() {
   const [kitchenMode, setKitchenMode] = useState(false)
   const [kitchenStep, setKitchenStep] = useState(0)
   const [distanceLabel, setDistanceLabel] = useState<string | null>(null)
+  const [localityLabel, setLocalityLabel] = useState<string | null>(null)
 
   const parsed = useMemo(
     () => (recipe ? parseDescription(recipe.description ?? '') : null),
@@ -112,6 +113,22 @@ export function MealDetail() {
       cancelled = true
     }
   }, [mealLat, mealLon])
+
+  const isRestaurant = !!parsed && isRestaurantMeal(parsed.origin)
+  useEffect(() => {
+    if (!isRestaurant || mealLat == null || mealLon == null) {
+      setLocalityLabel(null)
+      return
+    }
+    let cancelled = false
+    setLocalityLabel(null)
+    void resolveLocalityLabel({ latitude: mealLat, longitude: mealLon }).then((label) => {
+      if (!cancelled) setLocalityLabel(label)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [isRestaurant, mealLat, mealLon])
 
   const productList = useMemo(() => Object.values(products), [products])
 
@@ -209,6 +226,12 @@ export function MealDetail() {
   const restaurant = isRestaurantMeal(parsed.origin)
   const restaurantName = eatOutRestaurantName(parsed.origin, parsed.location)
   const mapHref = mapsPlaceUrl({ coords: parsed.locationCoords, label: restaurantName })
+  const shownLocality =
+    restaurant &&
+    localityLabel &&
+    localityLabel.trim().toLowerCase() !== (restaurantName ?? '').trim().toLowerCase()
+      ? localityLabel
+      : null
   const stepLines = restaurant ? [] : parseSteps(steps)
 
   return (
@@ -232,11 +255,6 @@ export function MealDetail() {
           <span className="text-[10px] px-2 py-0.5 rounded bg-nourish-surface-high text-nourish-text-dim font-semibold uppercase tracking-wider">
             {mealOriginLabel(origin)}
           </span>
-          {parsed.category && (
-            <span className="text-[10px] px-2 py-0.5 rounded bg-nourish-surface-high text-nourish-text-dim font-medium">
-              {parsed.category}
-            </span>
-          )}
           {!restaurant && parsed.timeMinutes !== null && (
             <span className="text-[10px] px-2 py-0.5 rounded bg-nourish-surface-high text-nourish-text-dim font-medium tabular-nums">
               {parsed.timeMinutes} min
@@ -244,7 +262,7 @@ export function MealDetail() {
           )}
         </div>
 
-        {restaurant && (restaurantName || parsed.locationCoords || (showPrices && price !== null) || distanceLabel) && (
+        {restaurant && (restaurantName || parsed.locationCoords || (showPrices && price !== null) || distanceLabel || shownLocality) && (
           <div className="bg-nourish-surface border border-nourish-border rounded-2xl p-4 space-y-3">
             {(restaurantName || parsed.locationCoords) && mapHref && (
               <div className="flex items-baseline justify-between gap-3">
@@ -291,7 +309,22 @@ export function MealDetail() {
                 <span className="text-[10px] uppercase tracking-wider font-semibold text-nourish-text-dim">
                   Distância
                 </span>
-                <span className="text-sm text-nourish-text font-medium tabular-nums">{distanceLabel}</span>
+                {shownLocality ? (
+                  <span className="text-sm text-nourish-text font-medium tabular-nums text-right">
+                    {distanceLabel}
+                    <span className="text-nourish-dim font-normal"> · {shownLocality}</span>
+                  </span>
+                ) : (
+                  <span className="text-sm text-nourish-text font-medium tabular-nums">{distanceLabel}</span>
+                )}
+              </div>
+            )}
+            {!distanceLabel && shownLocality && (
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-[10px] uppercase tracking-wider font-semibold text-nourish-text-dim">
+                  Localidade
+                </span>
+                <span className="text-sm text-nourish-text font-medium text-right">{shownLocality}</span>
               </div>
             )}
           </div>

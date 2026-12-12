@@ -62,6 +62,74 @@ export function localityLabelFromPhotonProps(
   return null
 }
 
+/** Properties of the closest Photon reverse-geocode feature, or null. */
+export async function photonReverseProps(
+  coords: Coords
+): Promise<NonNullable<PhotonReverseFeature['properties']> | null> {
+  const url = new URL('https://photon.komoot.io/reverse')
+  url.searchParams.set('lon', String(coords.longitude))
+  url.searchParams.set('lat', String(coords.latitude))
+  url.searchParams.set('lang', 'pt')
+  try {
+    const res = await fetch(url.toString(), { headers: { Accept: 'application/json' } })
+    if (!res.ok) return null
+    const data = (await res.json()) as PhotonResponse
+    return data.features?.[0]?.properties ?? null
+  } catch {
+    return null
+  }
+}
+
+const LOCALITY_CACHE_PREFIX = 'nourish.locality.'
+const localityMemoryCache = new Map<string, string | null>()
+
+function localityCacheKey(c: Coords): string {
+  return `${c.latitude.toFixed(3)},${c.longitude.toFixed(3)}`
+}
+
+function readLocalityStorage(key: string): string | null {
+  try {
+    if (typeof localStorage === 'undefined') return null
+    return localStorage.getItem(LOCALITY_CACHE_PREFIX + key)
+  } catch {
+    return null
+  }
+}
+
+function writeLocalityStorage(key: string, value: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return
+    localStorage.setItem(LOCALITY_CACHE_PREFIX + key, value)
+  } catch {
+    /* storage unavailable or full */
+  }
+}
+
+/** Generic locality ("Penela, Coimbra") for a point; cached in memory + localStorage. */
+export async function resolveLocalityLabel(coords: Coords): Promise<string | null> {
+  if (!validCoords(coords)) return null
+  const key = localityCacheKey(coords)
+  const mem = localityMemoryCache.get(key)
+  if (mem) return mem
+  const stored = readLocalityStorage(key)
+  if (stored) {
+    localityMemoryCache.set(key, stored)
+    return stored
+  }
+  const props = await photonReverseProps(coords)
+  const label = props ? localityLabelFromPhotonProps(props) : null
+  if (label) {
+    localityMemoryCache.set(key, label)
+    writeLocalityStorage(key, label)
+  }
+  return label
+}
+
+/** Test helper: clear the in-memory locality cache. */
+export function clearLocalityMemoryCache(): void {
+  localityMemoryCache.clear()
+}
+
 /** POI name when Photon reverse landed on a restaurant / cafe / similar. */
 export function restaurantNameFromPhotonProps(
   p: NonNullable<PhotonReverseFeature['properties']>
