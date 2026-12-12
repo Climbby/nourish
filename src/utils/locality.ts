@@ -69,7 +69,7 @@ export async function photonReverseProps(
   const url = new URL('https://photon.komoot.io/reverse')
   url.searchParams.set('lon', String(coords.longitude))
   url.searchParams.set('lat', String(coords.latitude))
-  url.searchParams.set('lang', 'pt')
+  url.searchParams.set('lang', 'default')
   try {
     const res = await fetch(url.toString(), { headers: { Accept: 'application/json' } })
     if (!res.ok) return null
@@ -223,7 +223,7 @@ async function photonReverseNearby(coords: Coords, radiusM: number): Promise<Nea
   const url = new URL('https://photon.komoot.io/reverse')
   url.searchParams.set('lon', String(coords.longitude))
   url.searchParams.set('lat', String(coords.latitude))
-  url.searchParams.set('lang', 'pt')
+  url.searchParams.set('lang', 'default')
   url.searchParams.set('limit', '5')
   try {
     const res = await fetch(url.toString(), { headers: { Accept: 'application/json' } })
@@ -352,7 +352,7 @@ export async function searchRestaurants(
   const url = new URL('https://photon.komoot.io/api/')
   url.searchParams.set('q', q)
   url.searchParams.set('limit', '8')
-  url.searchParams.set('lang', 'pt')
+  url.searchParams.set('lang', 'default')
   if (validCoords(bias)) {
     url.searchParams.set('lat', String(bias.latitude))
     url.searchParams.set('lon', String(bias.longitude))
